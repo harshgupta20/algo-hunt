@@ -244,6 +244,39 @@ describe('backtest', () => {
     expect((await run({ trailing: false })).trades[0]).toMatchObject({ exitReason: 'TARGET', exitAt: new Date(ist(D, '10:25')).toISOString() });
   });
 
+  // Entry 25,120 · target +30 (25,150, reached in the 10:02 minute) · stop 10 pts (25,110) · trail by 20 pts.
+  const trailPts = { trailing: true, targetUnit: 'POINTS' as const, targetPct: null, targetPoints: 30, stopUnit: 'POINTS' as const, stopPct: null, stopPoints: 10, trailStopUnit: 'POINTS' as const, trailStopPoints: 20 };
+  /** Up to a high of 25,202 (10:07), then the 10:08 minute falling through 25,182 (= 25,202 − 20). */
+  const fall = { time: Math.floor(ist(D, '10:08') / 1000), open: 25_200, high: 25_201, low: 25_170, close: 25_175, volume: 10 };
+
+  it('trailing stop by points: from the target on, 20 points behind the highest price, never down', async () => {
+    provider.set(niftyFut, '1m', [...risingMinutes(8), fall]);
+    const r = await run(trailPts);
+    const [t] = r.trades;
+    expect(t).toMatchObject({ targetPrice: 25_150, stopPrice: 25_110, trailingAt: new Date(ist(D, '10:02')).toISOString() });
+    expect(t).toMatchObject({ exitReason: 'TRAIL', exitPrice: 25_182, exitAt: new Date(ist(D, '10:09')).toISOString(), grossPnl: 62 * 75 });
+    expect(t!.terms).toMatchObject({ trailPoints: 20, trailFromTarget: true });
+    expect(r.notes.some((n) => /a trailing stop 20 pts behind the best price/.test(n))).toBe(true);
+  });
+
+  it('trailing stop in steps of 20 points: from the target 25,150 the stop is 25,130, then 25,150 once the price reaches 25,170', async () => {
+    // Highs 25,152 … 25,202 by 10:07 (steps: 25,170 and 25,190 reached → stop 25,130 + 2 × 20 = 25,170), then a fall through it.
+    provider.set(niftyFut, '1m', [...risingMinutes(8), fall]);
+    const [t] = (await run({ ...trailPts, trailStep: 20 })).trades;
+    expect(t).toMatchObject({ exitReason: 'TRAIL', exitPrice: 25_170, grossPnl: 50 * 75 });
+    expect(t!.terms).toMatchObject({ trailPoints: 20, trailStep: 20 });
+  });
+
+  it('trailing stop by points: a gap down through it fills at the open', async () => {
+    provider.set(niftyFut, '1m', [...risingMinutes(8), { ...fall, open: 25_160, high: 25_165, low: 25_150, close: 25_155 }]);
+    expect((await run(trailPts)).trades[0]).toMatchObject({ exitReason: 'TRAIL', exitPrice: 25_160 });
+  });
+
+  it('trailing stop by points: before the target only the normal stop-loss counts', async () => {
+    provider.set(niftyFut, '1m', [...risingMinutes(1), { ...fall, time: Math.floor(ist(D, '10:01') / 1000), open: 25_125, high: 25_128, low: 25_100, close: 25_105 }]);
+    expect((await run(trailPts)).trades[0]).toMatchObject({ exitReason: 'STOP', exitPrice: 25_110 });
+  });
+
   it('Trailing SL: before the target the stop-loss still closes the trade', async () => {
     provider.set(niftyFut, '1m', risingMinutes(20, 25_120, -10)); // falling: the 0.5 % stop-loss (24,994.4) is crossed in the 10:12 minute
     const never = cond(field(legSeries('A')), 'LT', num(20_000));
@@ -283,7 +316,7 @@ describe('backtest', () => {
     provider.set(niftyFut, '1m', risingMinutes(10));
     const rule = cond(field(legSeries('A')), 'LT', num(20_000));
     await expect(svc.backtest({ strategyId, products: ['NSE:NIFTY'], from: D, to: D, plan: withConditions({ stopWhen: rule }, { targetPct: null }) })).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/set a target/) });
-    await expect(run({ trailing: true })).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/needs at least one trailing rule/) });
+    await expect(run({ trailing: true })).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/needs a trailing stop \(points or %\) or at least one trailing rule/) });
     await expect(svc.savePaperPlan(strategyId, plan({ trailing: true }))).rejects.toMatchObject({ status: 400 });
   });
 

@@ -19,7 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronRight, CopyPlus, Download, FlaskConical, LogIn, LogOut, Pencil, Plus, Save, Undo2, X } from 'lucide-react';
 import clsx from 'clsx';
 import type { BacktestJob, BacktestResult, ConnectionConfig, LegId, PaperPlan, PaperRule, StrategyDefinition, V2Strategy } from '@/shared/v2';
-import { EXPIRY_MODES, TIMEFRAME, defaultPaperPlan, hasCondition, paperGroupWord, paperGroups, planLegs, planSizing, pruneLegs, resolveRules, stopOf, strategySummary, targetOf, watchWindowIssue } from '@/shared/v2';
+import { EXPIRY_MODES, TIMEFRAME, defaultPaperPlan, hasCondition, paperGroupWord, paperGroups, planLegs, planSizing, pruneLegs, resolveRules, stopOf, strategySummary, targetOf, trailStopOf, watchWindowIssue } from '@/shared/v2';
 import { InfoTip, Tooltip } from '../../components/Tooltip';
 import { Badge, EmptyState, StatCard } from '../../components/ui';
 import { InlineSpinner } from '../../components/loaders';
@@ -1021,7 +1021,7 @@ export function BacktestTab({ initialStrategyId }: { initialStrategyId?: string 
                   <PaperRulesEditor def={def} rules={rules} onChange={(r) => setRules(r)} onPickInstrument={draft ? instrumentPicker(draft.def, updateDraft, keepLegs) : undefined} />
                   <PaperTermsFields value={plan} onChange={setPlan} base={saved ?? undefined} hasGroups={paperGroups(def).length > 0} groupWord={paperGroupWord(def)} sizing={sizing} nseOnly={nseOnly} />
                   <ExitConditionsEditor def={def} rules={rules} onChange={(r) => setRules(r)} onPickInstrument={draft ? instrumentPicker(draft.def, updateDraft, keepLegs) : undefined} target={targetOf(plan)} stop={stopOf(plan)} />
-                  {plan.trailing && <ConditionsEditor def={def} rules={rules} target={targetOf(plan)} onChange={(r) => setRules(r)} />}
+                  {plan.trailing && <ConditionsEditor def={def} rules={rules} target={targetOf(plan)} trailStop={trailStopOf(plan)} onChange={(r) => setRules(r)} />}
                   {savePlan.error && <p className="text-xs text-bear">{(savePlan.error as Error).message}</p>}
                 </div>
               </div>

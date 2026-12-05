@@ -61,8 +61,26 @@ export interface PaperPlan {
   targetPoints: number | null;
   stopUnit: StopUnit;
   stopPoints: number | null;
-  /** Trailing SL on: the target starts the trailing rules (the rules' `stopWhen`, at least one) instead of closing the trade. */
+  /**
+   * Trailing SL on: the target doesn't close the trade, it starts trailing — the trailing stop (below) and / or the
+   * trailing rules (the rules' `stopWhen`); at least one of the two. From there the stop-loss and target no longer apply.
+   */
   trailing: boolean;
+  /**
+   * The trailing stop (2026-12-06, the trader's ask): from the target on, the stop sits this far from the best price
+   * since entry — `trailStopPct` % (unit PCT) or `trailStopPoints` price points (unit POINTS), the other null; null =
+   * none (the trailing rules alone). It only ever tightens (follows the highest price for a buy, the lowest for a sell).
+   */
+  trailStopUnit: ExitUnit;
+  trailStopPct: number | null;
+  trailStopPoints: number | null;
+  /**
+   * How the trailing stop moves (2026-12-06): null = smoothly (always `trailStop…` behind the best price); a number =
+   * in steps of that size, in the trailing stop's unit — it starts `trailStop…` behind the target and moves by one step
+   * each time the best price gains another full step past the target (target 130, trail 20, steps of 20: 110 until 150,
+   * then 130 until 170 …).
+   */
+  trailStep: number | null;
   /**
    * Watch only between these times (IST, per market): trigger candles that don't lie inside send no alert and open
    * no trade — open trades are still managed (stops, target, square-off). Intraday timeframes only.
@@ -98,6 +116,10 @@ export const PAPER_DEFAULTS = {
   targetPoints: null as number | null,
   stopUnit: 'PCT' as StopUnit,
   stopPoints: null as number | null,
+  trailStopUnit: 'POINTS' as ExitUnit,
+  trailStopPct: null as number | null,
+  trailStopPoints: null as number | null,
+  trailStep: null as number | null,
   trailing: false,
   watch: false,
   watchNseFrom: '09:15',
@@ -116,13 +138,18 @@ export const PAPER_DEFAULTS = {
  * The exit settings a trade was opened with (later plan edits don't change open trades).
  *   trailFromTarget  opened with Trailing SL on (since 2026-11-04): the target starts its trailing rules instead of
  *                    closing it, and from there the stop-loss no longer applies
- *   trailPct         a trailing stop % — only on trades opened while plans had one (2026-11-03 / 04)
+ *   trailPct         a trailing stop %: with `trailFromTarget` from the target on (since 2026-12-06), else from the
+ *                    entry (trades opened while plans had one, 2026-11-03 / 04)
+ *   trailPoints      a trailing stop in price points, from the target on (since 2026-12-06)
  * Trades without `trailFromTarget` keep the rules they were opened under: their trailing % and rules run from the
  * entry (the tighter stop counting) and the target closes them.
  */
 export type PaperTerms = Pick<PaperPlan, 'targetPct' | 'stopPct' | 'squareOff' | 'squareOffNse' | 'squareOffMcx' | 'exitOnOpposite' | 'charges' | 'slippagePct'> & {
   trailFromTarget?: boolean;
   trailPct?: number | null;
+  trailPoints?: number | null;
+  /** The trailing stop moves in steps of this size (its unit: points with `trailPoints`, % of the target with `trailPct`); absent = smoothly. */
+  trailStep?: number | null;
   /** A target / stop-loss in price points (then its % is null) — trades opened since 2026-11-19. */
   targetPoints?: number | null;
   stopPoints?: number | null;
@@ -153,6 +180,13 @@ export function stopOf(p: ExitFields): StopSetting | null {
   const unit = p.stopUnit ?? 'PCT';
   if (unit === 'CANDLE') return { unit };
   const value = unit === 'POINTS' ? p.stopPoints : p.stopPct;
+  return value === null || value === undefined ? null : { value, unit };
+}
+
+/** The plan's trailing stop distance (null = none: the trailing rules alone) — used only with Trailing SL on. */
+export function trailStopOf(p: Partial<Pick<PaperPlan, 'trailStopUnit' | 'trailStopPct' | 'trailStopPoints'>>): ExitLevel | null {
+  const unit = p.trailStopUnit ?? 'POINTS';
+  const value = unit === 'POINTS' ? p.trailStopPoints : p.trailStopPct;
   return value === null || value === undefined ? null : { value, unit };
 }
 
@@ -188,6 +222,10 @@ export const PAPER_OVERRIDE_KEYS = [
   'stopUnit',
   'stopPoints',
   'trailing',
+  'trailStopUnit',
+  'trailStopPct',
+  'trailStopPoints',
+  'trailStep',
   'watch',
   'watchNseFrom',
   'watchNseTo',
@@ -361,6 +399,10 @@ const BRIEF_DEFAULTS: PaperSettingsBrief = {
   targetPoints: PAPER_DEFAULTS.targetPoints,
   stopUnit: PAPER_DEFAULTS.stopUnit,
   stopPoints: PAPER_DEFAULTS.stopPoints,
+  trailStopUnit: PAPER_DEFAULTS.trailStopUnit,
+  trailStopPct: PAPER_DEFAULTS.trailStopPct,
+  trailStopPoints: PAPER_DEFAULTS.trailStopPoints,
+  trailStep: PAPER_DEFAULTS.trailStep,
   trailing: PAPER_DEFAULTS.trailing,
   squareOff: true,
   custom: false,
@@ -400,6 +442,10 @@ export interface PaperSettingsBrief {
   stopUnit: StopUnit;
   stopPoints: number | null;
   trailing: boolean;
+  trailStopUnit: ExitUnit;
+  trailStopPct: number | null;
+  trailStopPoints: number | null;
+  trailStep: number | null;
   squareOff: boolean;
   /** The connection has its own values (not only the strategy's). */
   custom: boolean;
@@ -543,12 +589,39 @@ export function trailing(t: TrailFields): boolean {
   return !trailsPastTarget(t) || atTarget(t, t.peakPrice ?? t.entryPrice);
 }
 
-/** An older trade's trailing stop % level now (trades opened while plans had one) — null without one, or while the trade waits for its target. */
+/**
+ * A trade's trailing stop level now, from the best price since entry (the highest for a buy, the lowest for a sell) —
+ * so it only ever tightens. Smoothly: this far (% or points) behind the best price. In steps (`trailStep`, from the
+ * target): it starts that far behind the target and moves one step each time the best price gains another full step
+ * past the target. Null without one, or while the trade waits for its target.
+ */
 export function trailLevel(t: Pick<PaperTrade, 'side' | 'entryPrice' | 'peakPrice' | 'targetPrice' | 'terms' | 'instrument'>): number | null {
   const pct = t.terms.trailPct ?? null;
-  if (pct === null || !trailing(t)) return null;
+  const pts = t.terms.trailPoints ?? null;
+  if ((pct === null && pts === null) || !trailing(t)) return null;
   const peak = t.peakPrice ?? t.entryPrice;
-  return nearTick(peak * (t.side === 'BUY' ? 1 - pct / 100 : 1 + pct / 100), t.instrument.tickSize);
+  const dir = t.side === 'BUY' ? 1 : -1;
+  const step = t.terms.trailStep ?? null;
+  const target = t.targetPrice;
+  let level: number;
+  if (step !== null && step > 0 && target !== null && t.terms.trailFromTarget) {
+    // Points as they are; % of the target price.
+    const size = (v: number) => (pts !== null ? v : (target * v) / 100);
+    const gained = Math.max(0, (peak - target) * dir);
+    const steps = Math.floor(gained / size(step) + 1e-9);
+    level = target - dir * size(pts ?? pct!) + dir * steps * size(step);
+  } else {
+    level = pts !== null ? peak - dir * pts : peak * (1 - (dir * pct!) / 100);
+  }
+  return level > 0 ? nearTick(level, t.instrument.tickSize) : null;
+}
+
+/** "20 pts" / "10%" / "20 pts in steps of 20 pts" — a trade's trailing stop in words (null without one). */
+export function trailText(terms: Pick<PaperTerms, 'trailPct' | 'trailPoints' | 'trailStep'>): string | null {
+  const unit = terms.trailPoints != null ? ' pts' : '%';
+  const dist = terms.trailPoints ?? terms.trailPct;
+  if (dist == null) return null;
+  return `${dist}${unit}${terms.trailStep ? ` in steps of ${terms.trailStep}${unit}` : ''}`;
 }
 
 /**
@@ -611,11 +684,11 @@ export function trailingRules(plan: Pick<PaperPlan, 'trailing' | 'rules'>) {
   return plan.trailing ? planConditions(plan.rules) : [];
 }
 
-/** Trailing SL on without a target to start it, or without a trailing rule to trail by. */
-export function trailingIssue(p: Pick<PaperPlan, 'trailing' | 'rules'> & ExitFields): string | null {
+/** Trailing SL on without a target to start it, or with nothing to trail by (no trailing stop and no trailing rule). */
+export function trailingIssue(p: Pick<PaperPlan, 'trailing' | 'rules'> & ExitFields & Partial<Pick<PaperPlan, 'trailStopUnit' | 'trailStopPct' | 'trailStopPoints'>>): string | null {
   if (!p.trailing) return null;
   if (!targetOf(p)) return 'Trailing SL starts at the target — set a target (or switch Trailing SL off).';
-  if (!planConditions(p.rules).length) return 'Trailing SL needs at least one trailing rule (Trailing rules, in the strategy’s trade plan).';
+  if (!trailStopOf(p) && !planConditions(p.rules).length) return 'Trailing SL needs a trailing stop (points or %) or at least one trailing rule.';
   return null;
 }
 
@@ -653,6 +726,7 @@ const cash = z.number().min(100).max(1e9);
 const target = z.number().gt(0).max(1000).nullable();
 const stop = z.number().gt(0).max(100).nullable();
 const points = z.number().gt(0).max(1_000_000).nullable();
+const trailPctValue = z.number().gt(0).max(100).nullable();
 const unit = z.enum(['PCT', 'POINTS']);
 const stopUnit = z.enum(['PCT', 'POINTS', 'CANDLE']);
 
@@ -667,6 +741,10 @@ const overrideShape = {
   stopUnit: stopUnit.optional(),
   stopPoints: points.optional(),
   trailing: z.boolean().optional(),
+  trailStopUnit: unit.optional(),
+  trailStopPct: trailPctValue.optional(),
+  trailStopPoints: points.optional(),
+  trailStep: points.optional(),
   watch: z.boolean().optional(),
   watchNseFrom: clock.optional(),
   watchNseTo: clock.optional(),
@@ -715,6 +793,10 @@ export const paperPlanSchema = z
     stopPoints: points.default(null),
     // Absent (an older client): `normalizePlan` infers it, as for a saved plan.
     trailing: z.boolean().optional(),
+    trailStopUnit: unit.default('POINTS'),
+    trailStopPct: trailPctValue.default(null),
+    trailStopPoints: points.default(null),
+    trailStep: points.default(null),
     watch: z.boolean().default(D.watch),
     watchNseFrom: clock.default(D.watchNseFrom),
     watchNseTo: clock.default(D.watchNseTo),

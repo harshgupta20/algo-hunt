@@ -11,7 +11,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Clock, Crosshair, Receipt, RotateCcw, Save, X, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { ExitLevel, PaperOverride, PaperOverrideKey, PaperPlan, StopSetting, StopUnit } from '@/shared/v2';
-import { PAPER_DEFAULTS, diffOverride, effectivePlan, exitText, planConditions, stopOf, targetOf, trailingIssue, watchWindowIssue } from '@/shared/v2';
+import { PAPER_DEFAULTS, diffOverride, effectivePlan, exitText, planConditions, stopOf, targetOf, trailStopOf, trailingIssue, watchWindowIssue } from '@/shared/v2';
 import { Tooltip, type TooltipContent } from '../../components/Tooltip';
 import { InlineSpinner } from '../../components/loaders';
 import { v2Api } from '../api';
@@ -60,8 +60,10 @@ function Field({ label, help, own, onReset, children }: { label: string; help: T
   );
 }
 
-/** Points a target / stop-loss starts at when switched to points (or ticked on in points). */
-const POINTS_FALLBACK = { target: 20, stop: 10 } as const;
+/** Points a target / stop-loss / trailing stop starts at when switched to points (or ticked on in points). */
+const POINTS_FALLBACK = { target: 20, stop: 10, trail: 20 } as const;
+/** % a trailing stop starts at when switched to %. */
+const TRAIL_PCT_FALLBACK = 10;
 
 /** A target / stop-loss as its plan fields: % or points (the other one null) — or, for a stop-loss, the signal candle. */
 type ExitPatch<U extends StopUnit> = { unit: U; pct: number | null; points: number | null };
@@ -165,7 +167,7 @@ function TimeRange({ label, from, to, onFrom, onTo }: { label: string; from: str
  * Where a trade closes, drawn: stop-loss (loss side) ◄ entry ► target (profit side) → trailing rules. The two sides
  * are sized by their size when both are in the same unit, so a −15 % stop with a +40 % target looks like one.
  */
-function TradePath({ stop, target, trailing }: { stop: StopSetting | null; target: ExitLevel | null; trailing: boolean }) {
+function TradePath({ stop, target, trailing, trailLabel }: { stop: StopSetting | null; target: ExitLevel | null; trailing: boolean; trailLabel: string }) {
   const same = !stop || !target || stop.unit === target.unit;
   const w = (e: StopSetting | null) => (same && e?.unit !== 'CANDLE' ? Math.max(e?.value ?? 10, 6) : 10);
   const trail = trailing && target !== null;
@@ -188,7 +190,7 @@ function TradePath({ stop, target, trailing }: { stop: StopSetting | null; targe
           </div>
           {trail && (
             <div style={{ flexGrow: w(target) * 0.7 }} className="flex justify-end pl-1">
-              <span className="font-semibold text-accent-soft">trailing rules →</span>
+              <span className="font-semibold text-accent-soft">{trailLabel} →</span>
             </div>
           )}
         </div>
@@ -227,14 +229,22 @@ export function PaperTermsFields({
   const own = (...keys: PaperOverrideKey[]) => !!base && keys.some((k) => value[k] !== base[k]);
   const reset = (...keys: PaperOverrideKey[]) => base && set(Object.fromEntries(keys.map((k) => [k, base[k]])) as Partial<PaperPlan>);
   const windowIssue = watchWindowIssue(nseOnly ? { ...value, watchMcxFrom: '00:00', watchMcxTo: '23:59' } : value);
-  // A connection can switch Trailing SL on only when its strategy has trailing rules to trail by.
-  const noRules = rulesInStrategy && !planConditions(value.rules).length;
-  const trailIssue = noRules && value.trailing ? null : trailingIssue(value);
+  const trailIssue = trailingIssue(value);
   const target = targetOf(value);
   const stop = stopOf(value);
-  // Switching Trailing SL on fills in a target to start at (in the target's unit).
+  const trailStop = trailStopOf(value);
+  const hasRules = planConditions(value.rules).length > 0;
+  const stepUnit = value.trailStopUnit === 'POINTS' ? ' pts' : '%';
+  const stepped = !!trailStop && value.trailStep !== null;
+  // What trails from the target: the trailing stop and / or the trailing rules.
+  const trailLabel = [trailStop ? `trail ${exitText(trailStop)}${stepped ? ` in ${value.trailStep}${stepUnit} steps` : ''}` : null, hasRules ? 'trailing rules' : null].filter(Boolean).join(' + ') || 'nothing to trail by';
+  // Switching Trailing SL on fills in a target to start at (in the target's unit) and a 20-point trailing stop.
   const setTrailing = (trailing: boolean) =>
-    set({ trailing, ...(trailing && !target ? (value.targetUnit === 'POINTS' ? { targetPoints: POINTS_FALLBACK.target } : { targetPct: PAPER_DEFAULTS.targetPct }) : {}) });
+    set({
+      trailing,
+      ...(trailing && !target ? (value.targetUnit === 'POINTS' ? { targetPoints: POINTS_FALLBACK.target } : { targetPct: PAPER_DEFAULTS.targetPct }) : {}),
+      ...(trailing && !trailStop ? (value.trailStopUnit === 'PCT' ? { trailStopPct: TRAIL_PCT_FALLBACK } : { trailStopUnit: 'POINTS' as const, trailStopPoints: POINTS_FALLBACK.trail }) : {}),
+    });
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(19rem,1fr))] items-start gap-3">
       <PlanBlock icon={Crosshair} title="Size & exits" help={H.paper.blockSize}>
@@ -276,19 +286,77 @@ export function PaperTermsFields({
           />
         </Field>
         <Field label="Trailing SL" help={H.paper.trailing} own={own('trailing')} onReset={() => reset('trailing')}>
-          <Toggle checked={value.trailing} onChange={setTrailing} label="Trail from the target" help={noRules ? H.paper.trailingNoRules : H.paper.trailing} disabled={noRules && !value.trailing} />
+          <Toggle checked={value.trailing} onChange={setTrailing} label="Trail from the target" help={H.paper.trailing} />
         </Field>
-        <TradePath stop={stop} target={target} trailing={value.trailing} />
+        {value.trailing && (
+          <Field label="Trail by" help={H.paper.trailStop} own={own('trailStopUnit', 'trailStopPct', 'trailStopPoints')} onReset={() => reset('trailStopUnit', 'trailStopPct', 'trailStopPoints')}>
+            <ExitField
+              label="Trailing stop"
+              units={['PCT', 'POINTS'] as const}
+              unit={value.trailStopUnit}
+              pct={value.trailStopPct}
+              points={value.trailStopPoints}
+              fallback={{ pct: TRAIL_PCT_FALLBACK, points: POINTS_FALLBACK.trail }}
+              maxPct={100}
+              // A new unit restarts the step at the new distance (20 pts ↔ 10 %).
+              onChange={(e) => set({ trailStopUnit: e.unit, trailStopPct: e.pct, trailStopPoints: e.points, ...(value.trailStep !== null && e.unit !== value.trailStopUnit ? { trailStep: (e.unit === 'POINTS' ? e.points : e.pct) ?? value.trailStep } : {}) })}
+            />
+          </Field>
+        )}
+        {value.trailing && trailStop && (
+          <Field label="Trail moves" help={H.paper.trailMoves} own={own('trailStep')} onReset={() => reset('trailStep')}>
+            <div role="radiogroup" aria-label="Trail moves" className="flex overflow-hidden rounded-md border border-ink-700 text-[11px]">
+              {(['SMOOTH', 'STEPS'] as const).map((m) => {
+                const on = m === 'STEPS' ? stepped : !stepped;
+                return (
+                  <Tooltip key={m} content={m === 'SMOOTH' ? H.paper.trailSmooth : H.paper.trailSteps}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => set({ trailStep: m === 'SMOOTH' ? null : (value.trailStep ?? trailStop.value) })}
+                      className={clsx('whitespace-nowrap px-2 py-1 font-semibold', on ? 'bg-accent text-white' : 'bg-ink-800 text-slate-400 hover:text-slate-200')}
+                    >
+                      {m === 'SMOOTH' ? 'Smoothly' : 'In steps of'}
+                    </button>
+                  </Tooltip>
+                );
+              })}
+            </div>
+            {stepped && (
+              <>
+                <Tooltip content={H.paper.trailStepSize}>
+                  <NumberInput
+                    label="Trailing step"
+                    min={value.trailStopUnit === 'POINTS' ? 0.05 : 0.1}
+                    max={value.trailStopUnit === 'POINTS' ? 1_000_000 : 100}
+                    step={1}
+                    className="input py-1 text-xs w-20 tabular-nums"
+                    value={value.trailStep}
+                    onChange={(trailStep) => set({ trailStep })}
+                  />
+                </Tooltip>
+                <span className="text-xs text-slate-400">{stepUnit.trim()}</span>
+              </>
+            )}
+          </Field>
+        )}
+        <TradePath stop={stop} target={target} trailing={value.trailing} trailLabel={trailLabel} />
         {value.trailing && target !== null && (
           <Tooltip content={H.paper.trailsAtTarget}>
             <p tabIndex={0} className="w-fit text-[11px] leading-relaxed text-slate-500 outline-none">
               {stop !== null ? `The ${stop.unit === 'CANDLE' ? 'signal candle' : `−${exitText(stop)}`} stop-loss guards the trade until +${exitText(target)}. ` : `Until +${exitText(target)} nothing but the other exits guards the trade. `}
-              From there your trailing rules take over; the stop-loss and target no longer apply.
+              {trailStop
+                ? stepped
+                  ? `From there the stop starts ${exitText(trailStop)} behind the target and moves ${value.trailStep}${stepUnit} each time the price gains another ${value.trailStep}${stepUnit} past the target — never back${hasRules ? ' — and your trailing rules close it if one comes true first' : ''}`
+                  : `From there the stop follows the best price ${exitText(trailStop)} behind it, only ever moving up (down for a sell)${hasRules ? ' — and your trailing rules close it if one comes true first' : ''}`
+                : 'From there your trailing rules take over'}
+              ; the stop-loss and target no longer apply.
             </p>
           </Tooltip>
         )}
         {trailIssue && <p className="text-[11px] text-warn">{trailIssue}</p>}
-        {noRules && <p className="text-[11px] text-slate-500">{value.trailing ? 'Trailing SL needs trailing rules — this strategy has none: add them in its trade plan (Strategies → ✎ → 3 · Paper trading), or switch Trailing SL off here.' : 'Trailing SL: add trailing rules in the strategy’s trade plan first (Strategies → ✎ → 3 · Paper trading).'}</p>}
+        {rulesInStrategy && value.trailing && !trailStop && !hasRules && <p className="text-[11px] text-slate-500">Set “Trail by”, or add trailing rules in the strategy’s trade plan (Strategies → ✎ → 3 · Paper trading).</p>}
       </PlanBlock>
 
       <PlanBlock icon={Clock} title="When it trades" help={H.paper.blockWhen}>
@@ -348,14 +416,20 @@ export function PaperTermsFields({
 }
 
 /** "1 lot · +20/−10% · trailing from target" (points: "+40 pts/−10%") — a connection's paper settings in one line (size as its legs trade: lots and / or ₹). */
-export function paperBrief(p: Pick<PaperPlan, 'lotsPerTrade' | 'cashPerTrade' | 'targetPct' | 'stopPct' | 'trailing'> & Partial<Pick<PaperPlan, 'targetUnit' | 'targetPoints' | 'stopUnit' | 'stopPoints'>>, sizing = { lots: true, cash: false }): string {
+export function paperBrief(
+  p: Pick<PaperPlan, 'lotsPerTrade' | 'cashPerTrade' | 'targetPct' | 'stopPct' | 'trailing'> &
+    Partial<Pick<PaperPlan, 'targetUnit' | 'targetPoints' | 'stopUnit' | 'stopPoints' | 'trailStopUnit' | 'trailStopPct' | 'trailStopPoints' | 'trailStep'>>,
+  sizing = { lots: true, cash: false },
+): string {
   const size = [sizing.lots ? `${p.lotsPerTrade} lot${p.lotsPerTrade === 1 ? '' : 's'}` : null, sizing.cash ? inr(p.cashPerTrade, 0) : null].filter(Boolean).join(' / ');
   const t = targetOf(p);
   const s = stopOf(p);
   const allPct = t?.unit !== 'POINTS' && (!s || s.unit === 'PCT');
   const stopBrief = !s ? '—' : s.unit === 'CANDLE' ? 'prev candle' : `−${exitText(s)}`;
   const exits = !t && !s ? '' : allPct ? `${t ? `+${t.value}` : '—'}/${s && s.unit === 'PCT' ? `−${s.value}` : '—'}%` : `${t ? `+${exitText(t)}` : '—'}/${stopBrief}`;
-  return [size, exits, p.trailing ? 'trailing from target' : ''].filter(Boolean).join(' · ');
+  const trail = trailStopOf(p);
+  const step = trail && p.trailStep ? ` (steps of ${p.trailStep}${trail.unit === 'POINTS' ? '' : '%'})` : '';
+  return [size, exits, p.trailing ? `trailing${trail ? ` ${exitText(trail)}${step}` : ''} from target` : ''].filter(Boolean).join(' · ');
 }
 
 /** A connection's paper settings chip: click to edit. */

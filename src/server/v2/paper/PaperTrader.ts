@@ -18,7 +18,7 @@
  * still being open, so the two can never close a trade twice.
  */
 import type { ExitLevel, ExprNode, LegId, Market, PaperConditions, PaperExitReason, PaperPlan, PaperRule, PaperSide, PaperTrade, ProductKind, StrategyDefinition, UnitEvaluation, V2Connection, V2Instrument, V2Product, V2Strategy, V2Unit } from '@/shared/v2';
-import { atTarget, candleStop, defaultPaperPlan, effectivePlan, exitLevelPrice, stopOf, targetOf, hasCondition, legNameById, nodeText, marketOfExchange, paperGroups, resolveRules, stopNow, trailLevel, trailsPastTarget } from '@/shared/v2';
+import { atTarget, candleStop, defaultPaperPlan, effectivePlan, exitLevelPrice, stopOf, targetOf, trailStopOf, trailText, hasCondition, legNameById, nodeText, marketOfExchange, paperGroups, resolveRules, stopNow, trailLevel, trailsPastTarget } from '@/shared/v2';
 import { istDate } from '../../utils/marketTime';
 import { dateStartMs, type MarketCalendar } from '../calendar/MarketCalendar';
 import type { V2DataProvider } from '../data/DataProvider';
@@ -230,7 +230,9 @@ export function buildTrade(x: {
   const stopPrice = byCandle ? (candle === null ? null : toTick(candle, inst.tickSize)) : level(stop as ExitLevel | null, side !== 'BUY');
   const at = new Date(x.at).toISOString();
   // Trailing SL needs a target to start at and this group's trailing rules; otherwise a normal trade (the rules stay in the plan).
-  const trails = !!plan.trailing && target !== null && !!x.conditions?.stopWhen;
+  // Trailing SL: from the target on, a trailing stop (points / %) and / or this group's trailing rules — at least one.
+  const trailStop = plan.trailing ? trailStopOf(plan) : null;
+  const trails = !!plan.trailing && target !== null && (trailStop !== null || !!x.conditions?.stopWhen);
   // The trade keeps its trailing rules only when it trails; its exit condition always (from the entry).
   const { stopWhen, exitWhen, ...where } = x.conditions ?? { legDefs: [], legs: {} };
   const conditions = trails || exitWhen ? { ...where, ...(trails && stopWhen ? { stopWhen } : {}), ...(exitWhen ? { exitWhen } : {}) } : undefined;
@@ -261,6 +263,8 @@ export function buildTrade(x: {
       ...(target?.unit === 'POINTS' ? { targetPoints: target.value } : {}),
       ...(stop?.unit === 'POINTS' ? { stopPoints: stop.value } : {}),
       ...(byCandle ? { stopCandle: true } : {}),
+      ...(trails && trailStop ? (trailStop.unit === 'POINTS' ? { trailPoints: trailStop.value } : { trailPct: trailStop.value }) : {}),
+      ...(trails && trailStop && plan.trailStep ? { trailStep: plan.trailStep } : {}),
       squareOff: plan.squareOff,
       squareOffNse: plan.squareOffNse,
       squareOffMcx: plan.squareOffMcx,
@@ -376,13 +380,13 @@ export class PaperTrader {
       return lines.join('\n');
     }
     const perLot = trade.capitalUsed / trade.lots;
-    const trails = !!trade.conditions?.stopWhen;
+    const trails = trailsPastTarget(trade);
+    const trailBy = [trailText(trade.terms) ? `a ${trailText(trade.terms)} trailing stop` : null, trade.conditions?.stopWhen ? 'trailing rules' : null].filter(Boolean).join(' + ');
     const candleSide = trade.side === 'BUY' ? 'low' : 'high';
     const exits = [
-      trade.targetPrice !== null ? `target ${rupees(trade.targetPrice)}${trails ? ' starts trailing rules' : ''}` : null,
+      trade.targetPrice !== null ? `target ${rupees(trade.targetPrice)}${trails ? ` starts ${trailBy}` : ''}` : null,
       trade.stopPrice !== null ? `stop ${rupees(trade.stopPrice)}${trade.terms.stopCandle ? ` (signal candle ${candleSide})` : ''}` : null,
       trade.stopPrice === null && trade.terms.stopCandle ? `no stop-loss (${signal ? `the signal candle's ${candleSide} isn't beyond the entry` : 'signal candle not available'})` : null,
-      trade.targetPrice === null && trails ? 'trailing rules' : null,
       trade.conditions?.exitWhen ? `or when ${nodeText(trade.conditions.exitWhen, trade.conditions.legDefs)}` : null,
     ].filter(Boolean);
     const budget = trade.overBudget ? ` · 1 share costs ${rupees(perLot)}, over the ${rupees(plan.cashPerTrade)} per trade` : '';

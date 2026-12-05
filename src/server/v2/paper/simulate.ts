@@ -16,7 +16,7 @@
  *   one open position per product (a backtest tests one strike position)
  */
 import type { BacktestSkip, PaperExitReason, PaperPlan, PaperTrade, StrategyDefinition, TradeChart, V2Instrument, V2Product, V2Strategy, V2Unit } from '@/shared/v2';
-import { atTarget, conditionKey, exitConditionKey, exitConditions, legNameById, nodeText, paperGroups, planSizing, stopOf, tradePath, trailing, trailingRules, trailsPastTarget, watchWindow } from '@/shared/v2';
+import { atTarget, conditionKey, exitConditionKey, exitConditions, exitText, planConditions, trailStopOf, legNameById, nodeText, paperGroups, planSizing, stopOf, tradePath, trailing, trailingRules, trailsPastTarget, watchWindow } from '@/shared/v2';
 import { exitDefinition } from '../engine/series';
 import { istDate } from '../../utils/marketTime';
 import type { MarketCalendar } from '../calendar/MarketCalendar';
@@ -99,7 +99,9 @@ export function planNotes(d: StrategyDefinition, plan: PaperPlan, opts: { condit
     ...(sizing.lots ? [`Futures and options: ${plan.lotsPerTrade} lot${plan.lotsPerTrade === 1 ? '' : 's'} per trade, at each contract’s own lot size.`] : []),
     ...(sizing.cash ? [`Stocks: as many shares as ₹${plan.cashPerTrade.toLocaleString('en-IN')} buys at the entry (at least one).`] : []),
     ...(plan.trailing
-      ? ['Trailing SL on: trades don’t close at the target — reaching it starts the trailing rules, and from there the stop-loss and target no longer apply.']
+      ? [
+          `Trailing SL on: trades don’t close at the target — reaching it starts ${trailStopOf(plan) ? `${plan.trailStep ? `a trailing stop ${exitText(trailStopOf(plan)!)} behind the target, moving in steps of ${plan.trailStep}${trailStopOf(plan)!.unit === 'POINTS' ? ' pts' : '%'} as the price gains` : `a trailing stop ${exitText(trailStopOf(plan)!)} behind the best price`} (it only ever tightens)${planConditions(plan.rules).length ? ' and the trailing rules' : ''}` : 'the trailing rules'}, and from there the stop-loss and target no longer apply.`,
+        ]
       : []),
     ...trailingRules(plan).map((x) => {
       const group = groups.find((g) => g.id === x.group)?.label;

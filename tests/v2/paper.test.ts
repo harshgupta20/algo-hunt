@@ -7,7 +7,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ExprNode, PaperPlan, PaperTrade, StrategyDefinition, UnitEvaluation, V2Connection, V2Product, V2Strategy, V2Unit } from '../../src/shared/v2';
-import { PAPER_DEFAULTS, candleStop, defaultPaperPlan, effectivePlan, exitConditions, exitLevelPrice, oppositeOf, exitText, normalizePaperSummary, normalizePlan, paperOverrideSchema, paperPlanSchema, resolveRules, stopNow, stopOf, targetOf } from '../../src/shared/v2';
+import { PAPER_DEFAULTS, candleStop, defaultPaperPlan, effectivePlan, exitConditions, exitLevelPrice, oppositeOf, trailingIssue, exitText, normalizePaperSummary, normalizePlan, paperOverrideSchema, paperPlanSchema, resolveRules, stopNow, stopOf, targetOf } from '../../src/shared/v2';
 import { calendars } from '../../src/server/v2/calendar/MarketCalendar';
 import { ProductService } from '../../src/server/v2/data/ProductService';
 import { roundTripCharges } from '../../src/server/v2/paper/charges';
@@ -117,6 +117,10 @@ describe('paper trading — end to end through the scanner', () => {
       stopUnit: 'PCT',
       stopPoints: null,
       trailing: false,
+      trailStopUnit: 'POINTS',
+      trailStopPct: null,
+      trailStopPoints: null,
+      trailStep: null,
       squareOff: true,
       custom: true,
     });
@@ -552,6 +556,118 @@ describe('paper trader', () => {
     env.clock.now = ist(D, '11:05');
     const { closed } = await env.t.monitor(cals);
     expect(closed[0]).toMatchObject({ exitReason: 'TARGET', exitPrice: 105.5 });
+  });
+
+  it('trailing stop by points (the trader’s example): buy ₹100, target +30, stop 10, trail 20 — ₹130 → stop ₹110, ₹180 → ₹160, stays there, closes at it', async () => {
+    const env = trader();
+    await env.store.paper.savePlan('s1', {
+      ...defaultPaperPlan(grouped, true),
+      slippagePct: 0,
+      squareOff: false,
+      trailing: true,
+      targetUnit: 'POINTS',
+      targetPct: null,
+      targetPoints: 30,
+      stopUnit: 'POINTS',
+      stopPct: null,
+      stopPoints: 10,
+      trailStopUnit: 'POINTS',
+      trailStopPoints: 20,
+    });
+    const line = await env.alert('bull');
+    expect(line).toMatch(/@ ₹100 · target ₹130 starts a 20 pts trailing stop · stop ₹90/);
+    const at = (p: number, hms: string) => (env.prices.set(ceI.token, p), (env.clock.now = ist(D, hms)), env.t.monitor(cals));
+    const stop = () => stopNow(env.store.data.paperTrades[0]!);
+    // Below the target: the ₹90 stop-loss, no trailing yet.
+    expect((await at(120, '11:05')).closed).toEqual([]);
+    expect(stop()).toEqual({ price: 90, reason: 'STOP' });
+    // ₹130: the target starts trailing — stop 130 − 20 = ₹110 (the ₹90 stop-loss no longer applies).
+    expect((await at(130, '11:10')).closed).toEqual([]);
+    expect(stop()).toEqual({ price: 110, reason: 'TRAIL' });
+    // A gap up to ₹180 (next morning, held overnight): stop ₹160.
+    expect((await at(180, '11:15')).closed).toEqual([]);
+    expect(stop()).toEqual({ price: 160, reason: 'TRAIL' });
+    // Back to ₹170: the stop stays at ₹160 — it never moves down.
+    expect((await at(170, '11:20')).closed).toEqual([]);
+    expect(stop()).toEqual({ price: 160, reason: 'TRAIL' });
+    // ₹160: closed by the trailing stop, +60 points.
+    const { closed } = await at(160, '11:25');
+    expect(closed[0]).toMatchObject({ exitReason: 'TRAIL', exitPrice: 160, grossPnl: 60 * 75 });
+    expect(closed[0]!.terms).toMatchObject({ trailPoints: 20, trailFromTarget: true });
+  });
+
+  it('trailing stop in steps (the trader’s example): target ₹130, trail 20, steps of 20 — ₹149 no change, ₹150 → ₹130', async () => {
+    const env = trader();
+    await env.store.paper.savePlan('s1', {
+      ...defaultPaperPlan(grouped, true),
+      slippagePct: 0,
+      squareOff: false,
+      trailing: true,
+      targetUnit: 'POINTS',
+      targetPct: null,
+      targetPoints: 30,
+      stopUnit: 'POINTS',
+      stopPct: null,
+      stopPoints: 10,
+      trailStopUnit: 'POINTS',
+      trailStopPoints: 20,
+      trailStep: 20,
+    });
+    expect(await env.alert('bull')).toMatch(/target ₹130 starts a 20 pts in steps of 20 pts trailing stop/);
+    const at = (p: number, hms: string) => (env.prices.set(ceI.token, p), (env.clock.now = ist(D, hms)), env.t.monitor(cals));
+    const stop = () => stopNow(env.store.data.paperTrades[0]!)?.price;
+    await at(130, '11:05');
+    expect(stop()).toBe(110); // the target: 130 − 20
+    await at(149, '11:06');
+    expect(stop()).toBe(110); // not a full step past the target yet: no change
+    await at(150, '11:07');
+    expect(stop()).toBe(130); // one step: 110 + 20
+    await at(151, '11:08');
+    expect(stop()).toBe(130);
+    await at(169, '11:09');
+    expect(stop()).toBe(130);
+    await at(180, '11:10');
+    expect(stop()).toBe(150); // two steps (a gap to ₹180)
+    await at(165, '11:11');
+    expect(stop()).toBe(150); // never back
+    const { closed } = await at(150, '11:12');
+    expect(closed[0]).toMatchObject({ exitReason: 'TRAIL', exitPrice: 150, grossPnl: 50 * 75 });
+    expect(closed[0]!.terms).toMatchObject({ trailPoints: 20, trailStep: 20 });
+  });
+
+  it('trailing stop in steps: a sell mirrors it; % steps are % of the target; smooth for comparison', () => {
+    const base = { side: 'BUY' as const, entryPrice: 100, targetPrice: 130, instrument: { tickSize: 0.05 } as PaperTrade['instrument'] };
+    const lv = (peak: number, terms: Partial<PaperTrade['terms']>, side: 'BUY' | 'SELL' = 'BUY', target = 130) =>
+      stopNow({ ...base, side, targetPrice: target, peakPrice: peak, stopPrice: null, terms: { trailFromTarget: true, ...terms } as PaperTrade['terms'] })?.price;
+    // Smooth: always 20 behind the best price.
+    expect([130, 149, 150, 151, 180].map((p) => lv(p, { trailPoints: 20 }))).toEqual([110, 129, 130, 131, 160]);
+    // Steps of 20: 110 until 150, 130 until 170, then 150.
+    expect([130, 149, 150, 151, 169.95, 170, 180].map((p) => lv(p, { trailPoints: 20, trailStep: 20 }))).toEqual([110, 110, 130, 130, 130, 150, 150]);
+    // Steps smaller than the distance: trail 20, steps of 10 → 110, 120 at 140, 130 at 150.
+    expect([139, 140, 150].map((p) => lv(p, { trailPoints: 20, trailStep: 10 }))).toEqual([110, 120, 130]);
+    // A sell from ₹100, target ₹70: stop 90 until 50, then 70.
+    expect([70, 51, 50, 30].map((p) => lv(p, { trailPoints: 20, trailStep: 20 }, 'SELL', 70))).toEqual([90, 90, 70, 50]);
+    // % of the target (₹200): trail 10 % = ₹20, steps of 10 % = ₹20.
+    expect([200, 219, 220, 240].map((p) => lv(p, { trailPct: 10, trailStep: 10 }, 'BUY', 200))).toEqual([180, 180, 200, 220]);
+  });
+
+  it('trailing stop by % — and Trailing SL needs a trailing stop or a rule (either is enough)', async () => {
+    const env = trader();
+    await env.store.paper.savePlan('s1', { ...defaultPaperPlan(grouped, true), slippagePct: 0, trailing: true, targetPct: 10, stopPct: 5, trailStopUnit: 'PCT', trailStopPct: 10 });
+    await env.alert('bull');
+    env.prices.set(ceI.token, 150);
+    await env.t.monitor(cals);
+    expect(stopNow(env.store.data.paperTrades[0]!)).toEqual({ price: 135, reason: 'TRAIL' }); // 10 % below the best ₹150
+    const plan = defaultPaperPlan(grouped, true);
+    expect(trailingIssue({ ...plan, trailing: true, targetPct: 10 })).toMatch(/needs a trailing stop \(points or %\) or at least one trailing rule/);
+    expect(trailingIssue({ ...plan, trailing: true, targetPct: 10, trailStopPoints: 20 })).toBeNull();
+    expect(trailingIssue({ ...plan, trailing: true, targetPct: null, trailStopPoints: 20 })).toMatch(/starts at the target/);
+    expect(paperPlanSchema.safeParse({ ...plan, trailing: true, targetPct: 10, trailStopUnit: 'POINTS', trailStopPoints: 20 }).success).toBe(true);
+    expect(paperPlanSchema.safeParse({ ...plan, trailing: true, targetPct: 10 }).success).toBe(false);
+    expect(paperOverrideSchema.safeParse({ trailing: true, trailStopUnit: 'POINTS', trailStopPoints: 15 }).success).toBe(true);
+    // A plan saved before the trailing stop: none (the trailing rules alone, as before).
+    const { trailStopUnit: _u, trailStopPct: _p, trailStopPoints: _n, ...saved } = plan;
+    expect(normalizePlan(saved as PaperPlan)).toMatchObject({ trailStopUnit: 'POINTS', trailStopPoints: null, trailStopPct: null });
   });
 
   it('sizes futures / options in the plan’s lots, stocks in ₹ per trade', async () => {

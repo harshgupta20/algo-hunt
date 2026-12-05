@@ -11,7 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Eye, LogIn, LogOut, ShieldAlert, Target } from 'lucide-react';
 import clsx from 'clsx';
 import type { PaperTrade, TradePath, TradeStory as Story } from '@/shared/v2';
-import { nodeText, tradeStory, trailsPastTarget } from '@/shared/v2';
+import { nodeText, tradeStory, trailText, trailsPastTarget } from '@/shared/v2';
 import { Tooltip, type TooltipContent } from '../../components/Tooltip';
 import { InlineSpinner } from '../../components/loaders';
 import { v2Api } from '../api';
@@ -218,7 +218,7 @@ function exitText(t: PaperTrade, story: Story | null): string {
       return `The price ${buy ? 'fell' : 'rose'} to the stop-loss ${inr(t.stopPrice ?? t.exitPrice!)}.`;
     case 'TRAIL': {
       const stop = story?.finalStop?.price ?? t.exitPrice!;
-      return `The price came back to the trailing stop ${inr(stop)} — ${t.terms.trailPct}% from the best ${inr(t.peakPrice ?? t.entryPrice)}.`;
+      return `The price came back to the trailing stop ${inr(stop)} — ${trailText(t.terms) ?? ''} from the best ${inr(t.peakPrice ?? t.entryPrice)}.`;
     }
     case 'STOP_RULE':
       return t.conditions?.stopWhen ? `A trailing rule came true at the candle close: ${nodeText(t.conditions.stopWhen, t.conditions.legDefs)}.` : 'A trailing rule came true at the candle close.';
@@ -240,7 +240,7 @@ function timeline(t: PaperTrade, story: Story | null): Item[] {
         ? `no stop-loss (the signal candle’s ${t.side === 'BUY' ? 'low' : 'high'} wasn’t available or not beyond the entry)`
         : 'no stop-loss',
     t.targetPrice !== null ? `target ${inr(t.targetPrice)} (${t.terms.targetPoints != null ? `${t.terms.targetPoints} pts` : `${t.terms.targetPct}%`})${trails ? ' — starts trailing' : ''}` : 'no target',
-    t.terms.trailPct != null ? `trailing ${t.terms.trailPct}%${t.targetPrice !== null ? ' from the target' : ''}` : null,
+    trailText(t.terms) ? `trailing stop ${trailText(t.terms)} behind the best price${t.targetPrice !== null && trails ? ' from the target' : ''}` : null,
     t.conditions?.stopWhen ? `trailing rules: ${nodeText(t.conditions.stopWhen, t.conditions.legDefs)}` : null,
     t.conditions?.exitWhen ? `exit when ${nodeText(t.conditions.exitWhen, t.conditions.legDefs)}` : null,
   ].filter(Boolean);
@@ -260,7 +260,7 @@ function timeline(t: PaperTrade, story: Story | null): Item[] {
       at: from,
       icon: <Target className={ICON} />,
       title: `Reached the target ${inr(t.targetPrice)} — trailing started`,
-      detail: `The trade kept running: from here the ${t.terms.trailPct != null ? `${t.terms.trailPct}% trailing stop${t.conditions?.stopWhen ? ' and the trailing rules' : ''}` : 'trailing rules'} close it — the stop-loss and target no longer apply.`,
+      detail: `The trade kept running: from here the ${trailText(t.terms) ? `${trailText(t.terms)} trailing stop${t.conditions?.stopWhen ? ' and the trailing rules' : ''}` : 'trailing rules'} close it — the stop-loss and target no longer apply.`,
       tone: 'text-warn',
     });
   for (const m of story?.moves ?? []) {

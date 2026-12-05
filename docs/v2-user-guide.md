@@ -323,15 +323,34 @@ slippage on. Both backtests trade the same plan.
 - **Stop-loss, target and the Trailing SL switch:**
   - **Trailing SL off** (the default): a normal trade — the stop-loss and the target close it, whichever comes first.
   - **Trailing SL on:** the stop-loss guards the trade until the target. Reaching the target **doesn't close it** —
-    it is the trigger: from there the stop-loss and target no longer apply, and your **trailing rules** close the trade
-    (plus square-off, expiry and the other group). A winner isn't capped at the target. It needs a target (switching
-    it on fills one in) and at least one trailing rule — nothing else to fill in.
-  - Example — buy at ₹100, stop-loss 10 %, target 20 %, rule "close below the previous candle's low": until ₹120 only
-    the ₹90 stop-loss counts; from ₹120 the trade runs as long as each candle closes above the previous one's low.
+    it is the trigger: from there the stop-loss and target no longer apply, and the **trailing stop** and / or your
+    **trailing rules** close the trade (plus square-off, expiry and the other leg). A winner isn't capped at the
+    target. It needs a target (switching it on fills one in) and a trailing stop or at least one trailing rule.
+  - **Trail by** (points or %, editable — switching Trailing SL on fills in 20 pts): from the target on, the stop sits
+    that far behind the **best price since entry** — below the highest for a buy, above the lowest for a sell — and
+    **only ever tightens**. Checked on every price (backtests: 1-minute candles).
+  - **Trail moves — Smoothly | In steps of N** (pts or %, editable; starts at the Trail by number): *smoothly*, the
+    stop is always the Trail by distance behind the best price; *in steps*, it starts that distance behind the target
+    and jumps by N each time the price gains another full N past the target. Target ₹130, trail 20 pts:
+
+    | Price reaches | Smoothly | In steps of 20 |
+    |---|---|---|
+    | ₹130 | ₹110 | ₹110 |
+    | ₹149 | ₹129 | ₹110 (no change) |
+    | ₹150 / ₹151 | ₹130 / ₹131 | ₹130 |
+    | ₹170 | ₹150 | ₹150 |
+    | ₹180 | ₹160 | ₹150 |
+  - Example — buy at ₹100, target +30 pts, stop-loss 10 pts, trail by 20 pts: until ₹130 only the ₹90 stop-loss
+    counts; at ₹130 the stop jumps to ₹110; the next morning it opens at ₹180 → stop ₹160; it falls back to ₹170 →
+    the stop stays ₹160; at ₹160 the trade closes (+60). Holding overnight needs **Square off daily** off; a gap
+    down through the stop fills at the opening price.
+  - Example with a rule — buy at ₹100, stop-loss 10 %, target 20 %, rule "close below the previous candle's low":
+    until ₹120 only the ₹90 stop-loss counts; from ₹120 the trade runs as long as each candle closes above the
+    previous one's low. With both a trailing stop and rules, whichever comes first closes it.
   - The rules are checked at candle closes, so after the target a sharp fall inside a candle is caught at that
-    candle's close.
-  - Per connection (📄 chip) Trailing SL can be switched on or off; the rules are the strategy's, so it can be
-    switched on only when the strategy has trailing rules. A connection without a target trades normally.
+    candle's close (the trailing stop catches it on the price itself).
+  - Per connection (📄 chip) Trailing SL and Trail by can be set on their own; the rules are the strategy's. A
+    connection without a target trades normally.
   - Trades opened before 4 Nov keep the rules they were opened with.
 - **Trailing rules** (with Trailing SL, per group — shown only while it's on): **Close the trade when…** — the
   strategy's condition builder (any leg, timeframe, indicator; AND / OR). Quick buttons add the usual ones on the

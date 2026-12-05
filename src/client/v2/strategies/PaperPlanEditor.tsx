@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { ArrowRight, ArrowRightLeft, RotateCcw } from 'lucide-react';
 import clsx from 'clsx';
 import type { LegId, PaperPlan, PaperRule, PaperSide, StrategyDefinition } from '@/shared/v2';
-import { PAPER_DEFAULTS, legName, legsReadBy, naturalLeg, paperGroupWord, paperGroups, planSizing, resolveRules, stopOf, targetOf } from '@/shared/v2';
+import { PAPER_DEFAULTS, legName, legsReadBy, naturalLeg, paperGroupWord, paperGroups, planSizing, resolveRules, stopOf, targetOf, trailStopOf } from '@/shared/v2';
 import { Tooltip } from '../../components/Tooltip';
 import { Segmented, Toggle } from '../components';
 import { LEG_KIND_TEXT } from '../format';
@@ -158,7 +158,7 @@ export function PaperPlanEditor({ def, plan, onChange, onPickInstrument }: { def
           <PaperRulesEditor def={def} rules={rules} onChange={(r) => set({ rules: r })} onPickInstrument={onPickInstrument} />
           <PaperTermsFields value={plan} onChange={(p) => onChange({ ...p, rules })} hasGroups={groups.length > 0} groupWord={paperGroupWord(def)} sizing={planSizing(def, rules)} />
           <ExitConditionsEditor def={def} rules={rules} onChange={(r) => set({ rules: r })} onPickInstrument={onPickInstrument} target={targetOf(plan)} stop={stopOf(plan)} />
-          {plan.trailing && <ConditionsEditor def={def} rules={rules} target={targetOf(plan)} onChange={(r) => set({ rules: r })} />}
+          {plan.trailing && <ConditionsEditor def={def} rules={rules} target={targetOf(plan)} trailStop={trailStopOf(plan)} onChange={(r) => set({ rules: r })} />}
           <Tooltip content={H.paper.savedWith}>
             <p className="text-[11px] text-slate-500">Defaults for every connection of this strategy — a connection can change its own values in Connections or on the Paper tab. Saved with the strategy; open trades keep their settings.</p>
           </Tooltip>

@@ -57,7 +57,7 @@ const QUICK: Quick[] = [
 ];
 
 /** One traded rule's card: what it trades in the header, then "Close the trade when…" with quick starts. */
-function ConditionBlock({ def, rule, title, onChange }: { def: StrategyDefinition; rule: PaperRule; title: string; onChange: (tree: ExprNode | null) => void }) {
+function ConditionBlock({ def, rule, title, onChange, optional }: { def: StrategyDefinition; rule: PaperRule; title: string; onChange: (tree: ExprNode | null) => void; optional: string | null }) {
   const tree = rule.stopWhen;
   const on = hasCondition(tree);
   const sell = rule.side === 'SELL';
@@ -109,7 +109,7 @@ function ConditionBlock({ def, rule, title, onChange }: { def: StrategyDefinitio
           </>
         ) : (
           <div className="flex flex-col gap-2 rounded-md border border-dashed border-ink-700 px-3 py-2.5">
-            <span className="text-[12px] text-slate-500">No trailing rule yet — with Trailing SL on, at least one is needed.</span>
+            <span className="text-[12px] text-slate-500">{optional ?? 'No trailing rule yet — with no trailing stop (Trail by), at least one is needed.'}</span>
             {starts}
           </div>
         )}
@@ -119,7 +119,7 @@ function ConditionBlock({ def, rule, title, onChange }: { def: StrategyDefinitio
 }
 
 /** Trailing rules for every rule that trades; `target` says where they start (the target, or the entry without one). */
-export function ConditionsEditor({ def, rules, target, onChange }: { def: StrategyDefinition; rules: PaperRule[]; target: ExitLevel | null; onChange: (rules: PaperRule[]) => void }) {
+export function ConditionsEditor({ def, rules, target, trailStop, onChange }: { def: StrategyDefinition; rules: PaperRule[]; target: ExitLevel | null; trailStop: ExitLevel | null; onChange: (rules: PaperRule[]) => void }) {
   const groups = paperGroups(def);
   const label = (r: PaperRule) => (r.group === null ? 'Every trade' : `${groups.find((g) => g.id === r.group)?.label ?? 'Group'} trades`);
   const traded = rules.filter((r) => r.leg);
@@ -138,10 +138,12 @@ export function ConditionsEditor({ def, rules, target, onChange }: { def: Strate
         </Tooltip>
       }
     >
-      <p className="text-[12px] text-slate-500">From the target on, the first rule that comes true at a candle close closes the trade.</p>
+      <p className="text-[12px] text-slate-500">
+        From the target on, the first rule that comes true at a candle close closes the trade{trailStop ? ` — together with the ${exitText(trailStop)} trailing stop, whichever comes first` : ''}.
+      </p>
       <div className="flex flex-col gap-3">
         {traded.map((r) => (
-          <ConditionBlock key={r.group ?? '*'} def={def} rule={r} title={label(r)} onChange={(t) => set(r, t)} />
+          <ConditionBlock key={r.group ?? '*'} def={def} rule={r} title={label(r)} onChange={(t) => set(r, t)} optional={trailStop ? `Optional — the ${exitText(trailStop)} trailing stop trails on its own; add a rule to also close on a condition.` : null} />
         ))}
       </div>
     </PlanBlock>
