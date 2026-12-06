@@ -2,9 +2,9 @@
  * Semantic checks for equity strategies (shape is checked by schema.ts): comparable units, indicator settings
  * within bounds, at least one way out, and how much history each timeframe needs.
  */
-import { EQ_INDICATOR, EQ_LIMITS } from './catalog';
-import { conditionText, groupDepth, leavesOf } from './text';
-import type { EqGroup, EqOperand, EqStrategyDefinition, EqUnit, ValidationIssue } from './types';
+import { EQ_INDICATOR, EQ_LEG_TIMEFRAME, EQ_LIMITS } from './catalog';
+import { conditionText, conditionTf, groupDepth, leavesOf } from './text';
+import type { EqGroup, EqLegTimeframe, EqOperand, EqStrategyDefinition, EqUnit, ValidationIssue } from './types';
 
 /** What an operand measures; null for a plain number (comparable with anything). */
 export function operandUnit(o: EqOperand): EqUnit | null {
@@ -73,9 +73,17 @@ export function operandBars(o: EqOperand): number {
 
 /** Candles of the strategy's timeframe needed before the first check can be decided (entry, exits and pyramiding MA). */
 export function requiredBars(d: EqStrategyDefinition): number {
-  let need = 0;
-  for (const c of [...leavesOf(d.entry.when), ...leavesOf(d.exit.when)]) for (const o of [c.left, c.right]) need = Math.max(need, operandBars(o));
-  if (d.pyramid.enabled) need = Math.max(need, (d.pyramid.maType === 'EMA' ? d.pyramid.maPeriod * 3 : d.pyramid.maPeriod) + 1);
+  return requiredBarsByTf(d)[d.timeframe];
+}
+
+/** Candles needed before the first check can be decided, per timeframe the conditions read (a leg's own, else the strategy's). */
+export function requiredBarsByTf(d: EqStrategyDefinition): Record<EqLegTimeframe, number> {
+  const need: Record<EqLegTimeframe, number> = { '1d': 0, '1w': 0, '1M': 0 };
+  for (const c of [...leavesOf(d.entry.when), ...leavesOf(d.exit.when)]) {
+    const tf = conditionTf(c, d.timeframe);
+    for (const o of [c.left, c.right]) need[tf] = Math.max(need[tf], operandBars(o));
+  }
+  if (d.pyramid.enabled) need[d.timeframe] = Math.max(need[d.timeframe], (d.pyramid.maType === 'EMA' ? d.pyramid.maPeriod * 3 : d.pyramid.maPeriod) + 1);
   return need;
 }
 
@@ -127,6 +135,31 @@ export function settleBars(d: EqStrategyDefinition): number {
   let need = 0;
   for (const c of [...leavesOf(d.entry.when), ...leavesOf(d.exit.when)]) for (const o of [c.left, c.right]) need = Math.max(need, operandSettleBars(o));
   if (d.pyramid.enabled) need = Math.max(need, operandSettleBars({ kind: 'INDICATOR', indicator: d.pyramid.maType, params: { period: d.pyramid.maPeriod } }));
+  return need;
+}
+
+/**
+ * Monthly values settle over many years (a monthly RSI(14) to 1 part in 10⁷ would want ~19 years): their warm-up is
+ * capped at ~15 years of daily candles (two Kite requests) — older history moves them by less than 1 part in 10⁵.
+ */
+export const MONTHLY_SETTLE_CAP_DAYS = 3_800;
+
+/**
+ * Calendar days of daily candles to fetch before the first check so every value has settled: each condition's
+ * settle candles on its own timeframe (a leg's, else the strategy's) × that timeframe's calendar days per candle.
+ * A strategy whose conditions all read its own timeframe needs what it always did (settleBars × 1.6 or × 7).
+ */
+export function settleDays(d: EqStrategyDefinition): number {
+  const days = (bars: number, tf: EqLegTimeframe) => {
+    const n = bars * EQ_LEG_TIMEFRAME[tf].calendarDays;
+    return tf === '1M' ? Math.min(n, MONTHLY_SETTLE_CAP_DAYS) : n;
+  };
+  let need = 0;
+  for (const c of [...leavesOf(d.entry.when), ...leavesOf(d.exit.when)]) {
+    const tf = conditionTf(c, d.timeframe);
+    for (const o of [c.left, c.right]) need = Math.max(need, days(operandSettleBars(o), tf));
+  }
+  if (d.pyramid.enabled) need = Math.max(need, days(operandSettleBars({ kind: 'INDICATOR', indicator: d.pyramid.maType, params: { period: d.pyramid.maPeriod } }), d.timeframe));
   return need;
 }
 
@@ -201,9 +234,10 @@ export function validateDefinition(d: EqStrategyDefinition): ValidationIssue[] {
   if (!(d.sizing.value > 0)) issues.push({ path: 'sizing', message: 'Money per buy must be above 0', severity: 'error' });
   if (d.sizing.mode === 'QUANTITY' && !Number.isInteger(d.sizing.value)) issues.push({ path: 'sizing', message: 'Shares per buy must be a whole number', severity: 'error' });
   if (d.sizing.mode === 'PERCENT' && d.sizing.value > 100) issues.push({ path: 'sizing', message: 'At most 100% of the account per buy', severity: 'error' });
-  const need = requiredBars(d);
-  if (d.timeframe === '1w' && need > 260) issues.push({ path: 'entry', message: `Needs ${need} weekly candles (~${Math.round(need / 52)} years) of history before it can decide — newer stocks will be skipped until then`, severity: 'warning' });
-  if (d.timeframe === '1d' && need > 750) issues.push({ path: 'entry', message: `Needs ${need} daily candles (~${Math.round(need / 250)} years) of history before it can decide`, severity: 'warning' });
+  const need = requiredBarsByTf(d);
+  if (need['1M'] > 60) issues.push({ path: 'entry', message: `Needs ${need['1M']} monthly candles (~${Math.round(need['1M'] / 12)} years) of history before it can decide — newer stocks will be skipped until then`, severity: 'warning' });
+  if (need['1w'] > 260) issues.push({ path: 'entry', message: `Needs ${need['1w']} weekly candles (~${Math.round(need['1w'] / 52)} years) of history before it can decide — newer stocks will be skipped until then`, severity: 'warning' });
+  if (need['1d'] > 750) issues.push({ path: 'entry', message: `Needs ${need['1d']} daily candles (~${Math.round(need['1d'] / 250)} years) of history before it can decide`, severity: 'warning' });
   return issues;
 }
 

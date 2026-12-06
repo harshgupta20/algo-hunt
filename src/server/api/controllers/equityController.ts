@@ -1,5 +1,5 @@
-import type { EqPreset } from '@/shared/equity';
-import { EQ_PRESETS, eqBacktestRequestSchema, eqDefinitionSchema, eqReturnsRequestSchema, eqScreenRequestSchema, eqWatchlistInputSchema } from '@/shared/equity';
+import type { EqExchangeFilter, EqPreset } from '@/shared/equity';
+import { EQ_EXCHANGE_FILTERS, EQ_PRESETS, eqAlertInputSchema, eqBacktestRequestSchema, eqDefinitionSchema, eqReturnsRequestSchema, eqScreenRequestSchema, eqWatchlistInputSchema } from '@/shared/equity';
 import { EquityError } from '../../equity';
 import type { AppContext } from '../context';
 import type { Handler } from '../http';
@@ -18,6 +18,9 @@ function wrap(h: Handler): Handler {
 }
 
 const PRESETS = new Set<string>(EQ_PRESETS.map((p) => p.value));
+const EXCHANGES = new Set<string>(EQ_EXCHANGE_FILTERS.map((x) => x.value));
+/** The ?exchange= of a stock list (NSE when absent or unknown). */
+const exchangeOf = (v: string | null): EqExchangeFilter | undefined => (v && EXCHANGES.has(v) ? (v as EqExchangeFilter) : undefined);
 
 /** Equity (NSE cash stocks): universe, strategies, watchlists, backtests, screens and returns. */
 export function equityController(ctx: AppContext) {
@@ -32,10 +35,11 @@ export function equityController(ctx: AppContext) {
         search: req.query.get('search') ?? undefined,
         preset: (preset as EqPreset | null) ?? undefined,
         symbols: symbols ? symbols.split(',').filter(Boolean) : undefined,
-        limit: Number.isFinite(limit) && limit > 0 ? Math.min(limit, 5000) : 200,
+        limit: Number.isFinite(limit) && limit > 0 ? Math.min(limit, 10_000) : 200,
+        exchange: exchangeOf(req.query.get('exchange')),
       });
     },
-    presets: () => svc().presets(),
+    presets: (req) => svc().presets(exchangeOf(req.query.get('exchange'))),
     templates: () => svc().templates(),
 
     listStrategies: () => svc().listStrategies(),
@@ -72,6 +76,20 @@ export function equityController(ctx: AppContext) {
     latestScreen: async () => svc().latestScreen(),
     screenJob: async (req) => svc().screenJob(req.params.id!),
     cancelScreen: async (req) => svc().cancelScreen(req.params.id!),
+
+    candleStatus: () => svc().candleStatus(),
+
+    listAlerts: () => svc().alerts.list(),
+    createAlert: async (req) => Response.json(await svc().alerts.create(parse(eqAlertInputSchema, req.body)), { status: 201 }),
+    updateAlert: (req) => svc().alerts.update(req.params.id!, parse(eqAlertInputSchema, req.body)),
+    removeAlert: async (req) => {
+      await svc().alerts.remove(req.params.id!);
+      return undefined;
+    },
+    alertRuns: () => svc().alerts.runs(),
+    alertChannels: () => svc().alerts.notifyStatus(),
+    testAlert: () => svc().alerts.test(),
+    paperBook: () => svc().alerts.paperBook(),
 
     startReturns: (req) => svc().startReturns(parse(eqReturnsRequestSchema, req.body)),
     latestReturns: async () => svc().latestReturns(),

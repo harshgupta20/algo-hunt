@@ -1,7 +1,7 @@
 /** In-memory equity store (tests, and a fallback when no database is configured). */
 import { randomUUID } from 'node:crypto';
-import type { EqBacktestRecord, EqBacktestRun, EqStrategy, EqStrategyDefinition, EqWatchlist } from '@/shared/equity';
-import type { BacktestInput, EquityStore, WatchlistInput } from './EquityStore';
+import type { EqAlertInput, EqAlertState, EqBacktestRecord, EqBacktestRun, EqStrategy, EqStrategyDefinition, EqWatchlist } from '@/shared/equity';
+import { EMPTY_ALERT_STATE, type BacktestInput, type EquityStore, type StoredAlert, type StoredAlertRun, type WatchlistInput } from './EquityStore';
 import { MAX_KEPT_BYTES, packResult, unpackResult } from './pack';
 
 const byNewest = <T extends { updatedAt: string; name: string }>(a: T, b: T) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name);
@@ -11,6 +11,8 @@ export class MemoryEquityStore implements EquityStore {
   private readonly s = new Map<string, EqStrategy>();
   private readonly w = new Map<string, EqWatchlist>();
   private readonly b = new Map<string, { run: EqBacktestRun; request: EqBacktestRecord['request']; packed: Buffer | null }>();
+  private readonly a = new Map<string, StoredAlert>();
+  private readonly r = new Map<string, StoredAlertRun>();
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -36,6 +38,7 @@ export class MemoryEquityStore implements EquityStore {
     },
     remove: async (id: string) => {
       for (const e of this.b.values()) if (e.run.strategyId === id) e.run.strategyId = null; // kept in the history
+      for (const x of this.a.values()) if (x.strategyId === id) x.strategyId = ''; // the alert stops
       return this.s.delete(id);
     },
   };
@@ -74,5 +77,40 @@ export class MemoryEquityStore implements EquityStore {
       return clone(run);
     },
     remove: async (id: string) => this.b.delete(id),
+  };
+
+  alerts = {
+    list: async () => [...this.a.values()].map(clone).sort(byNewest),
+    get: async (id: string) => (this.a.has(id) ? clone(this.a.get(id)!) : null),
+    create: async (input: EqAlertInput) => {
+      const at = this.stamp();
+      const row: StoredAlert = { ...clone(input), strategyId: this.s.has(input.strategyId) ? input.strategyId : '', id: randomUUID(), state: { ...EMPTY_ALERT_STATE }, createdAt: at, updatedAt: at };
+      this.a.set(row.id, row);
+      return clone(row);
+    },
+    update: async (id: string, input: EqAlertInput) => {
+      const old = this.a.get(id);
+      if (!old) return null;
+      const row: StoredAlert = { ...old, ...clone(input), strategyId: this.s.has(input.strategyId) ? input.strategyId : '', updatedAt: this.stamp() };
+      this.a.set(id, row);
+      return clone(row);
+    },
+    setState: async (id: string, state: EqAlertState) => {
+      const old = this.a.get(id);
+      if (old) old.state = clone(state);
+    },
+    remove: async (id: string) => {
+      for (const [k, x] of this.r) if (x.alertId === id) this.r.delete(k);
+      return this.a.delete(id);
+    },
+  };
+
+  alertRuns = {
+    list: async () => [...this.r.values()].map(clone).sort((x, y) => y.checkDate.localeCompare(x.checkDate) || y.ranAt.localeCompare(x.ranAt)),
+    add: async (run: Omit<StoredAlertRun, 'id'>) => {
+      const row: StoredAlertRun = { ...clone(run), id: randomUUID() };
+      this.r.set(row.id, row);
+      return clone(row);
+    },
   };
 }

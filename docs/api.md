@@ -175,8 +175,8 @@ Independent of V2. Shapes: `src/shared/equity/types.ts`. Details: [equity.md](eq
 
 | Method | Path | Body / query | Response |
 | --- | --- | --- | --- |
-| GET | `/api/equity/stocks` | `search`, `preset` (`NIFTY50` \| `NIFTYNEXT50` \| `NIFTY100` \| `MIDCAP150` \| `SMALLCAP250` \| `NIFTY500` \| `FNO` \| `ALL`), `symbols` (comma list), `limit` (≤ 5000, default 200) | `{ total, stocks: EqStock[] }` |
-| GET | `/api/equity/presets` | — | `EqPresetInfo[]` (count per list; `note` when NSE's lists can't be read) |
+| GET | `/api/equity/stocks` | `search`, `preset` (`NIFTY50` \| `NIFTYNEXT50` \| `NIFTY100` \| `MIDCAP150` \| `SMALLCAP250` \| `NIFTY500` \| `FNO` \| `ALL`), `symbols` (comma list), `limit` (≤ 10000, default 200), `exchange` (`NSE` default \| `BSE` \| `BOTH`) | `{ total, stocks: EqStock[] }` (with `exchange`, `twin`, `mcapCr`) |
+| GET | `/api/equity/presets` | `exchange` | `EqPresetInfo[]` (count per list on that exchange; `note` when NSE's lists can't be read) |
 | GET | `/api/equity/templates` | — | `EqTemplate[]` |
 | GET / POST | `/api/equity/strategies` | POST: `EqStrategyDefinition` | `EqStrategy[]` / `201 EqStrategy` (`400` with `issues` when invalid) |
 | POST | `/api/equity/strategies/validate` | `EqStrategyDefinition` | `ValidationIssue[]` |
@@ -195,3 +195,10 @@ Independent of V2. Shapes: `src/shared/equity/types.ts`. Details: [equity.md](eq
 | POST | `/api/equity/returns` | `EqReturnsRequest` (`symbols`, optional `stocksLabel`) | `EqReturnsJob` — each row's close and % move over 1D · 1W · 1M · 3M · 6M · 1Y · 2Y · 3Y (`moves[period] = { pct, from, base }`, `pct` null when listed later); `409` without a Kite login |
 | GET | `/api/equity/returns/latest` | — | latest returns job or `null` |
 | GET / DELETE | `/api/equity/returns/:id` | — | `EqReturnsJob` (DELETE cancels) |
+| GET | `/api/equity/candles/status` | — | `EqCandleStatus` — stocks / indices / BSE stocks whose candles are on this computer for the last close, and the background update |
+| GET / POST | `/api/equity/alerts` | POST: `EqAlertInput` (`name`, `strategyId`, `source`, `stocksLabel`, `channels`, `paper`, `enabled`) | `EqAlert[]` (with `strategyName`, `state`) / `201 EqAlert` (`400` when the strategy / stocks are missing, or paper trades with % sizing) |
+| PUT / DELETE | `/api/equity/alerts/:id` | PUT: `EqAlertInput` | `EqAlert` / `204` (also deletes its signals and paper trades) |
+| GET | `/api/equity/alerts/runs` | — | `EqAlertRun[]` — checks that found stocks, newest first (hits with values, deliveries) |
+| GET | `/api/equity/alerts/channels` | — | `EqNotifyStatus` (Telegram / email set up in Futures & Options → Settings) |
+| POST | `/api/equity/alerts/test` | — | `EqDelivery[]` — a test message to every set-up channel |
+| GET | `/api/equity/paper` | — | `EqPaperBook` — every alert's paper trades (pending / open / closed) and totals |

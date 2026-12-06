@@ -2,8 +2,8 @@
  * Plain-language text for equity strategies — the builder's "Reads as", trade reasons and summaries.
  *   Close · SMA(50) · SMA(20, volume) · SMA(9) of RSI(14) · MACD(12, 26, 9) signal · Close [1 day ago]
  */
-import { EQ_INDICATOR, EQ_OPERATOR, EQ_ORDER_RULES, EQ_TIMEFRAME, PRICE_FIELDS } from './catalog';
-import type { EqCondition, EqGroup, EqNode, EqOperand, EqStrategyDefinition, EqTimeframe } from './types';
+import { EQ_INDICATOR, EQ_LEG_TIMEFRAME, EQ_OPERATOR, EQ_ORDER_RULES, EQ_TIMEFRAME, PRICE_FIELDS } from './catalog';
+import type { EqCondition, EqGroup, EqLegTimeframe, EqNode, EqOperand, EqStrategyDefinition, EqTimeframe } from './types';
 
 const fieldLabel = (f: string) => PRICE_FIELDS.find((p) => p.value === f)?.label ?? f;
 const trim = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1e4) / 1e4));
@@ -34,12 +34,16 @@ function operandCore(o: EqOperand): string {
   return text;
 }
 
-/** Operand as read in a strategy of timeframe `tf` (its candles are the strategy's). */
-export function operandText(o: EqOperand, tf: EqTimeframe): string {
+/** Operand as read on candles of `tf` (the strategy's, or its condition's own). */
+export function operandText(o: EqOperand, tf: EqLegTimeframe): string {
   if (o.kind === 'NUMBER') return operandCore(o);
   const text = operandCore(o);
-  return o.barsAgo ? `${text} [${o.barsAgo} ${tf === '1w' ? 'week' : 'day'}${o.barsAgo === 1 ? '' : 's'} ago]` : text;
+  const unit = EQ_LEG_TIMEFRAME[tf]?.unit ?? 'day';
+  return o.barsAgo ? `${text} [${o.barsAgo} ${unit}${o.barsAgo === 1 ? '' : 's'} ago]` : text;
 }
+
+/** The candles a condition reads: its own, else the strategy's. */
+export const conditionTf = (c: EqCondition, tf: EqTimeframe): EqLegTimeframe => c.tf ?? tf;
 
 /** How every backtest fills orders, in one line (EQ_ORDER_RULES). */
 export function orderRulesText(): string {
@@ -48,8 +52,11 @@ export function orderRulesText(): string {
   return `${r.fill === 'NEXT_OPEN' ? 'bought / sold at the next day’s open' : 'filled at the signal close'}${r.slippagePct ? ` (${trim(r.slippagePct)}% slippage)` : ''} · stops ${r.stopTrigger === 'TOUCH' ? 'on any day’s low' : 'on a closing basis'}${costs}`;
 }
 
+/** "RSI(14) crosses above 60" — prefixed "Weekly …" / "Monthly …" when the condition reads other candles than the strategy. */
 export function conditionText(c: EqCondition, tf: EqTimeframe): string {
-  return `${operandText(c.left, tf)} ${EQ_OPERATOR[c.op]?.symbol ?? c.op} ${operandText(c.right, tf)}`;
+  const own = conditionTf(c, tf);
+  const text = `${operandText(c.left, own)} ${EQ_OPERATOR[c.op]?.symbol ?? c.op} ${operandText(c.right, own)}`;
+  return own === tf ? text : `${EQ_LEG_TIMEFRAME[own].label} ${text}`;
 }
 
 export function nodeText(n: EqNode, tf: EqTimeframe, depth = 0): string {

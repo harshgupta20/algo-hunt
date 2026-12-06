@@ -12,6 +12,12 @@
  */
 
 export type EqTimeframe = '1d' | '1w';
+/**
+ * The candles one condition reads (2026-12-06, the trader's "RSI crossing 60 on daily, weekly and monthly"): absent =
+ * the strategy's own. A longer one than the check reads the candle still forming — a weekly value on a daily check is
+ * this week so far — and crossings compare with that timeframe's previous candle (like Chartink).
+ */
+export type EqLegTimeframe = '1d' | '1w' | '1M';
 export type PriceField = 'open' | 'high' | 'low' | 'close' | 'volume';
 export type EqOperator = 'CROSSES_ABOVE' | 'CROSSES_BELOW' | 'GT' | 'GTE' | 'LT' | 'LTE';
 export type EqMaType = 'SMA' | 'EMA' | 'WMA';
@@ -50,6 +56,8 @@ export interface EqCondition {
   left: EqOperand;
   op: EqOperator;
   right: EqOperand;
+  /** The candles both sides read (absent = the strategy's timeframe). */
+  tf?: EqLegTimeframe;
 }
 
 export interface EqGroup {
@@ -160,17 +168,30 @@ export type EqPreset =
   | 'IDX_BSE'
   | 'IDX_ALL';
 
+/** Where a stock is listed. */
+export type EqExchange = 'NSE' | 'BSE';
+/** The screener's exchange filter: NSE, BSE, or both (a company listed on both shows once, as NSE). */
+export type EqExchangeFilter = 'NSE' | 'BSE' | 'BOTH';
+
 export interface EqStock {
-  /** NSE stock symbol, or an index key ("NIFTY BANK", "BSE:SENSEX"). */
+  /** NSE stock symbol, a BSE stock key ("RAFL.BSE" — see bseStockKey), or an index key ("NIFTY BANK", "BSE:SENSEX"). */
   symbol: string;
   name: string;
-  /** Kite instrument token (NSE cash, or the index). */
+  /** Kite instrument token (NSE or BSE cash, or the index). */
   token: number;
   /** The stock's sector, or what kind of index it is. */
   sector: string | null;
   presets: EqPreset[];
   /** An index: its own candles, which have no volume (Kite reports 0) and no circuit limits. */
   index?: true;
+  /** A stock's exchange (indices have none). */
+  exchange?: EqExchange;
+  /** The same company on the other exchange (an NSE stock's BSE key, a BSE stock's NSE symbol). */
+  twin?: string;
+  /** Market capitalisation in ₹ crore (null = not in the lists). */
+  mcapCr?: number | null;
+  /** Where the market cap comes from: NSE's daily list (shares × close) or AMFI's half-year average (BSE-only companies). */
+  mcapFrom?: 'NSE' | 'AMFI';
 }
 
 export interface EqPresetInfo {
@@ -192,7 +213,11 @@ export interface ValidationIssue {
 // ---- backtest --------------------------------------------------------------------------------------------
 
 /** How the stocks of a backtest or screen were chosen (the stock picker). */
-export type EqStockSource = { kind: 'PRESET'; preset: EqPreset } | { kind: 'WATCHLIST'; id: string } | { kind: 'PICK'; symbols: string[] };
+export type EqStockSource =
+  /** A ready-made list; the screener can narrow a stock list to an exchange and a minimum market cap (₹ crore). */
+  | { kind: 'PRESET'; preset: EqPreset; exchange?: EqExchangeFilter; minMcapCr?: number | null }
+  | { kind: 'WATCHLIST'; id: string }
+  | { kind: 'PICK'; symbols: string[] };
 
 export interface EqBacktestRequest {
   /** A saved strategy, or an unsaved `definition` straight from the builder. */
@@ -400,6 +425,10 @@ export interface EqLeafValue {
 export interface EqScreenRow {
   symbol: string;
   name: string;
+  /** A stock's exchange (indices have none). */
+  exchange?: EqExchange;
+  /** Market cap in ₹ crore (null = not in the lists; absent for indices). */
+  mcapCr?: number | null;
   /** IST date of the last completed check (daily close, or the week's last day). */
   asOf: string | null;
   close: number | null;
@@ -495,3 +524,134 @@ export interface EqJob<Req, Res> {
 export type EqBacktestJob = EqJob<EqBacktestRequest, EqBacktestResult>;
 export type EqScreenJob = EqJob<EqScreenRequest, EqScreenResult>;
 export type EqReturnsJob = EqJob<EqReturnsRequest, EqReturnsResult>;
+
+// ---- stored candles (what makes a scan quick) ---------------------------------------------------------------
+
+export type EqCandleGroup = 'NSE' | 'INDICES' | 'BSE';
+
+/** How many stocks' candles are on this computer for the last finished session, and the update in progress. */
+export interface EqCandleStatus {
+  /** The last finished session (yyyy-mm-dd). */
+  session: string;
+  kite: boolean;
+  groups: Array<{ group: EqCandleGroup; label: string; ready: number; total: number }>;
+  running: boolean;
+  current: string | null;
+  etaSeconds: number | null;
+  error: string | null;
+}
+
+// ---- alerts and paper trades -------------------------------------------------------------------------------
+
+/** An alert as the trader sets it: a saved strategy (or saved scan) on a stock list, checked at every daily close. */
+export interface EqAlertInput {
+  name: string;
+  strategyId: string;
+  /** The stocks (a list with its exchange / market-cap filters — re-applied at each check — a watchlist, or picked). */
+  source: EqStockSource;
+  /** How the stocks were chosen, in words ("NIFTY 500 · NSE · ≥ ₹1,000 cr"). */
+  stocksLabel: string;
+  channels: { telegram: boolean; email: boolean };
+  /** Also paper-trade every signal with the strategy's money per buy and exits. */
+  paper: boolean;
+  enabled: boolean;
+}
+
+export interface EqAlertState {
+  /** The last session checked (yyyy-mm-dd) — the next check covers the sessions after it. */
+  checked: string | null;
+  lastRunAt: string | null;
+  /** Stocks found at the last check. */
+  lastHits: number;
+  /** Why the last check didn't run or failed (strategy deleted, Kite logged out…). */
+  error: string | null;
+}
+
+export interface EqAlert extends EqAlertInput {
+  id: string;
+  /** The strategy's current name (null when it was deleted — the alert then stops). */
+  strategyName: string | null;
+  state: EqAlertState;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One stock an alert found: its close and every condition's values at the signal. */
+export interface EqAlertHit {
+  symbol: string;
+  name: string;
+  exchange?: EqExchange;
+  close: number | null;
+  mcapCr?: number | null;
+  leaves: EqLeafValue[];
+}
+
+export interface EqDelivery {
+  channel: 'telegram' | 'email';
+  target?: string;
+  status: 'sent' | 'failed';
+  error?: string;
+  sentAt: string;
+}
+
+/** A check that found stocks: what was found, sent where, and (for paper trades) the strategy as it was. */
+export interface EqAlertRun {
+  id: string;
+  alertId: string;
+  alertName: string;
+  strategyName: string;
+  strategyVersion: number | null;
+  /** The session whose close signalled. */
+  checkDate: string;
+  ranAt: string;
+  /** Found after that session — the app was closed or Kite logged out at the time. */
+  late: boolean;
+  /** Paper trades follow these signals. */
+  paper: boolean;
+  hits: EqAlertHit[];
+  deliveries: EqDelivery[];
+}
+
+export interface EqNotifyStatus {
+  telegram: { configured: boolean; detail: string };
+  email: { configured: boolean; detail: string };
+}
+
+export type EqPaperStatus = 'PENDING' | 'OPEN' | 'CLOSED';
+
+/** A paper trade: an alert's signal bought at the next open and run with the strategy's exits (the backtest engine). */
+export interface EqPaperTrade {
+  id: string;
+  alertId: string;
+  alertName: string;
+  symbol: string;
+  name: string;
+  exchange?: EqExchange;
+  /** The close that signalled. */
+  signalDate: string;
+  status: EqPaperStatus;
+  entryDate: string | null;
+  quantity: number;
+  adds: number;
+  avgPrice: number | null;
+  invested: number;
+  exitDate: string | null;
+  exitPrice: number | null;
+  exitReason: EqExitReason | null;
+  /** The last close (open trades are valued at it). */
+  lastClose: number | null;
+  pnl: number;
+  returnPct: number | null;
+  holdingDays: number;
+  /** Why it's pending, or the stop after the last fill. */
+  note: string | null;
+  fills: EqFill[];
+}
+
+export interface EqPaperBook {
+  /** Candles up to this session. */
+  asOf: string;
+  trades: EqPaperTrade[];
+  summary: { pending: number; open: number; closed: number; wins: number; invested: number; realised: number; unrealised: number };
+  notes: string[];
+}

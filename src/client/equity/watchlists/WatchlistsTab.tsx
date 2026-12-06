@@ -20,7 +20,7 @@ function Editor({ list, onDone }: { list: EqWatchlist | null; onDone: () => void
   const [symbols, setSymbols] = useState<string[]>(list?.symbols ?? []);
   const [search, setSearch] = useState('');
   const [confirm, setConfirm] = useState(false);
-  const presets = useQuery({ queryKey: ['eq-presets'], queryFn: eqApi.presets, staleTime: 10 * 60_000 });
+  const presets = useQuery({ queryKey: ['eq-presets'], queryFn: () => eqApi.presets(), staleTime: 10 * 60_000 });
   const results = useQuery({ queryKey: ['eq-stocks', 'search', search], queryFn: () => eqApi.stocks({ search, limit: 30 }), enabled: search.trim().length > 0, staleTime: 60_000 });
   const refresh = () => qc.invalidateQueries({ queryKey: ['eq-watchlists'] });
   const save = useMutation({ mutationFn: () => (list ? eqApi.updateWatchlist(list.id, { name, symbols }) : eqApi.createWatchlist({ name, symbols })), onSuccess: () => (refresh(), onDone()) });

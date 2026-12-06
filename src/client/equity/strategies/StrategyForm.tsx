@@ -14,7 +14,8 @@ import { Tooltip, type TooltipContent } from '../../components/Tooltip';
 import { Section, Segmented, Toggle } from '../../components/ui';
 import { Cell, NumberInput } from '../../components/form';
 import { E } from '../help';
-import { GroupEditor, newGroup } from './ConditionEditor';
+import { newGroup } from './ConditionEditor';
+import { ConditionsView } from './ConditionsView';
 import { AI } from '../../ai/help';
 import { AiFill } from '../../ai/AiFill';
 
@@ -85,8 +86,8 @@ export function StrategyForm({ d, setD, plain }: { d: EqStrategyDefinition; setD
               value={d.timeframe}
               onChange={(timeframe) => set({ timeframe })}
               options={[
-                { value: '1d', label: 'Daily close', help: { title: 'Daily', body: 'Every condition, exit and the pyramiding MA use daily candles, checked at every daily close.' } },
-                { value: '1w', label: 'Weekly close', help: { title: 'Weekly', body: 'Every condition, exit and the pyramiding MA use weekly candles, checked once a week when the week’s candle completes (its last trading day).' } },
+                { value: '1d', label: 'Daily close', help: { title: 'Daily', body: 'Checked at every daily close. Conditions read daily candles unless a leg picks Weekly / Monthly (the week / month so far); the pyramiding MA and the time exit use daily candles.' } },
+                { value: '1w', label: 'Weekly close', help: { title: 'Weekly', body: 'Checked once a week when the week’s candle completes (its last trading day). Conditions read weekly candles unless a leg picks Daily / Monthly; the pyramiding MA and the time exit use weekly candles.' } },
               ]}
             />
           </Cell>
@@ -99,7 +100,7 @@ export function StrategyForm({ d, setD, plain }: { d: EqStrategyDefinition; setD
       <Section plain={plain} step="2" title="Buy when" help={E.editor.entry} actions={aiButton('entry')}>
         <div className="flex flex-col gap-3">
           {aiPart === 'entry' && <AiFill part="entry" strategy={d} onApply={setD} onClose={() => setAiPart(null)} />}
-          <GroupEditor group={d.entry.when} onChange={(when) => set({ entry: { ...d.entry, when } })} tf={d.timeframe} issues={issues} path="entry" />
+          <ConditionsView label="Buy when" group={d.entry.when} onChange={(when) => set({ entry: { ...d.entry, when } })} tf={d.timeframe} issues={issues} path="entry" />
           <Cell label="Buy on" help={E.editor.trigger}>
             <Segmented
               label="Entry trigger"
@@ -144,7 +145,7 @@ export function StrategyForm({ d, setD, plain }: { d: EqStrategyDefinition; setD
                   </button>
                 </Tooltip>
               </div>
-              <GroupEditor group={exit.when} onChange={(when) => setExit({ when })} tf={d.timeframe} issues={issues} path="exit.when" />
+              <ConditionsView label="Exit conditions" group={exit.when} onChange={(when) => setExit({ when })} tf={d.timeframe} issues={issues} path="exit.when" />
             </div>
           ) : (
             <Tooltip content={E.editor.addExit}>

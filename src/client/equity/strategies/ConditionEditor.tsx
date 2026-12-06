@@ -12,8 +12,8 @@
 import { Fragment, useState } from 'react';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FolderPlus, Plus, Trash2 } from 'lucide-react';
-import type { EqCondition, EqGroup, EqNode, EqOperand, EqTimeframe, PriceField, ValidationIssue } from '@/shared/equity';
-import { EQ_INDICATOR, EQ_INDICATORS, EQ_MA_TYPES, EQ_OPERATORS, PRICE_FIELDS, operandText } from '@/shared/equity';
+import type { EqCondition, EqGroup, EqLegTimeframe, EqNode, EqOperand, EqTimeframe, PriceField, ValidationIssue } from '@/shared/equity';
+import { EQ_INDICATOR, EQ_INDICATORS, EQ_LEG_TIMEFRAMES, EQ_MA_TYPES, EQ_OPERATORS, PRICE_FIELDS, operandText } from '@/shared/equity';
 import { Tooltip } from '../../components/Tooltip';
 import { IconButton } from '../../components/ui';
 import { NumberInput } from '../../components/form';
@@ -206,6 +206,18 @@ function ConditionRow({ c, tf, onChange, issues, path }: { c: EqCondition; tf: E
   const op = EQ_OPERATORS.find((o) => o.value === c.op);
   return (
     <div className="cond-body flex flex-col gap-2.5">
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] font-medium text-slate-500">Candles</span>
+        <Tooltip content={E.simple.timeframe}>
+          <select aria-label="Condition timeframe" className={sel} value={c.tf ?? tf} onChange={(e) => onChange({ ...c, tf: e.target.value as EqLegTimeframe })}>
+            {EQ_LEG_TIMEFRAMES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </Tooltip>
+      </div>
       <div className="cond-cols">
         <OperandEditor value={c.left} onChange={(left) => onChange({ ...c, left })} tf={tf} side="Left" />
         <OperatorBox>
@@ -242,9 +254,10 @@ function Sentence({ n, tf }: { n: EqNode; tf: EqTimeframe }) {
     return (
       <Tooltip content={E.cond.readsAs}>
         <span className="flex cursor-help flex-wrap items-center gap-x-1.5 gap-y-1">
-          <span className="font-semibold text-fg">{operandText(n.left, tf)}</span>
+          {n.tf && n.tf !== tf && <span className="rounded bg-ink-800 px-1.5 py-px text-[11px] font-semibold text-slate-300">{n.tf === '1w' ? 'Weekly' : n.tf === '1M' ? 'Monthly' : 'Daily'}</span>}
+          <span className="font-semibold text-fg">{operandText(n.left, n.tf ?? tf)}</span>
           <OpWord>{op?.label.toLowerCase() ?? n.op}</OpWord>
-          <span className="font-semibold text-fg">{operandText(n.right, tf)}</span>
+          <span className="font-semibold text-fg">{operandText(n.right, n.tf ?? tf)}</span>
         </span>
       </Tooltip>
     );

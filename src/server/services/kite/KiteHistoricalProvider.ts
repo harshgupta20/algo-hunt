@@ -3,8 +3,8 @@
  * a live session). Used by both the analyzer and the live evaluator.
  *
  * Kite caps each historical request by interval (e.g. ~200 days for 15minute),
- * so a long date range is split into windows fetched sequentially (to respect
- * the ~3 req/sec rate limit) and concatenated. Dates are sent as IST wall-clock
+ * so a long date range is split into windows, asked for together and concatenated;
+ * every request starts in its own slot (≤ ~2.9 a second, under Kite's 3/sec). Dates are sent as IST wall-clock
  * strings, which is how Kite interprets them.
  */
 import type { OHLCV, Timeframe } from '@ash/shared';
@@ -67,27 +67,36 @@ export class KiteHistoricalProvider implements HistoricalDataProvider {
 
   constructor(private readonly auth: KiteAuthService) {}
 
-  /** Serialize + space historical requests, retrying with backoff on 429. */
-  private async request(kc: KiteClient, token: number, interval: string, from: string, to: string, continuous: boolean): Promise<KiteCandle[]> {
-    const call = this.gate.then(async () => {
-      for (let attempt = 0; ; attempt++) {
-        const wait = MIN_INTERVAL_MS - (Date.now() - this.lastCallAt);
-        if (wait > 0) await delay(wait);
-        this.lastCallAt = Date.now();
-        try {
-          // oi=true (open interest powers the OI indicator); continuous only for futures day candles.
-          return await kc.getHistoricalData(token, interval, from, to, continuous, true);
-        } catch (err) {
-          if (isKiteRateLimit(err) && attempt < MAX_RETRIES) {
-            await delay(1000 * (attempt + 1));
-            continue;
-          }
-          throw err;
-        }
-      }
+  /**
+   * The next start slot: requests START at least MIN_INTERVAL_MS apart (≤ ~2.9 a second, under Kite's 3), in order.
+   * A request doesn't hold the queue while Kite answers (~1 s for a long day window) — the next one starts on time,
+   * so the rate, not the answer time, sets the pace.
+   */
+  private slot(): Promise<void> {
+    const turn = this.gate.then(async () => {
+      const wait = MIN_INTERVAL_MS - (Date.now() - this.lastCallAt);
+      if (wait > 0) await delay(wait);
+      this.lastCallAt = Date.now();
     });
-    this.gate = call.catch(() => undefined); // keep the queue alive after failures
-    return call as Promise<KiteCandle[]>;
+    this.gate = turn.catch(() => undefined); // keep the queue alive
+    return turn;
+  }
+
+  /** One historical request in its slot, retrying with backoff (and a new slot) on 429. */
+  private async request(kc: KiteClient, token: number, interval: string, from: string, to: string, continuous: boolean): Promise<KiteCandle[]> {
+    for (let attempt = 0; ; attempt++) {
+      await this.slot();
+      try {
+        // oi=true (open interest powers the OI indicator); continuous only for futures day candles.
+        return await kc.getHistoricalData(token, interval, from, to, continuous, true);
+      } catch (err) {
+        if (isKiteRateLimit(err) && attempt < MAX_RETRIES) {
+          await delay(1000 * (attempt + 1));
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   async getCandles(q: HistoricalCandleQuery): Promise<OHLCV[]> {
@@ -104,11 +113,13 @@ export class KiteHistoricalProvider implements HistoricalDataProvider {
     const start = Date.parse(`${q.from}T00:00:00Z`);
     const end = Date.parse(`${q.to}T23:59:59Z`);
 
+    // The windows are asked for together — each still takes its own start slot.
+    const windows: Array<[number, number]> = [];
+    for (let ws = start; ws <= end; ws += windowMs) windows.push([ws, Math.min(ws + windowMs - DAY_MS, end)]);
+    const pages = await Promise.all(windows.map(([ws, we]) => this.request(kc, q.token, interval, `${isoDate(ws)} 00:00:00`, `${isoDate(we)} 23:59:59`, continuous)));
     const out: OHLCV[] = [];
     const seen = new Set<number>();
-    for (let ws = start; ws <= end; ws += windowMs) {
-      const we = Math.min(ws + windowMs - DAY_MS, end);
-      const rows = await this.request(kc, q.token, interval, `${isoDate(ws)} 00:00:00`, `${isoDate(we)} 23:59:59`, continuous);
+    for (const rows of pages) {
       for (const c of rows) {
         const time = Math.floor(new Date(c.date).getTime() / 1000);
         if (seen.has(time)) continue;

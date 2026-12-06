@@ -76,6 +76,12 @@ export class Jobs<Req, Res> {
     return this.view(entry);
   }
 
+  /** A job of this kind is running. */
+  running(): boolean {
+    for (const e of this.entries.values()) if (e.job.status === 'RUNNING') return true;
+    return false;
+  }
+
   get(id: string): EqJob<Req, Res> | null {
     const e = this.entries.get(id);
     return e ? this.view(e) : null;

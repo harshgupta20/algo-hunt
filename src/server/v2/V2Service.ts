@@ -51,7 +51,7 @@ import {
   watchWindowIssue,
 } from '@/shared/v2';
 import { istDate } from '../utils/marketTime';
-import { envChannelFactory, recentTelegramChats, telegramBotInfo, type ChannelFactory, type ChannelName } from './alerts/notifications';
+import { deliver, envChannelFactory, recentTelegramChats, telegramBotInfo, type ChannelFactory, type ChannelName } from './alerts/notifications';
 import { getConfig } from '../config/index';
 import { calendars, dateStartMs } from './calendar/MarketCalendar';
 import { CandleCache } from './data/CandleCache';
@@ -992,6 +992,11 @@ export class V2Service {
 
   async channelStatus() {
     return this.channels.status(await this.deps.store.settings.get());
+  }
+
+  /** Sends another section's message (Equity alerts) over the chosen channels — the same chats and recipients as these alerts. */
+  async deliverMessage(message: { subject: string; text: string; html: string }, wanted: { telegram: boolean; email: boolean }) {
+    return (await deliver(this.channels, await this.deps.store.settings.get(), wanted, message, this.now)).deliveries;
   }
 
   async testChannel(name: ChannelName) {

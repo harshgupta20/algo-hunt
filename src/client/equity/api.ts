@@ -1,6 +1,14 @@
 /** Typed client for the Equity API (/api/equity/*). */
 import type {
+  EqAlert,
+  EqAlertInput,
+  EqAlertRun,
+  EqCandleStatus,
+  EqDelivery,
+  EqNotifyStatus,
+  EqPaperBook,
   EqBacktestJob,
+  EqExchangeFilter,
   EqBacktestRecord,
   EqBacktestRequest,
   EqBacktestRun,
@@ -54,15 +62,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const send = <T>(method: string, path: string, body?: unknown) => request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const eqApi = {
-  stocks: (q: { search?: string; preset?: EqPreset; symbols?: string[]; limit?: number } = {}) => {
+  stocks: (q: { search?: string; preset?: EqPreset; symbols?: string[]; limit?: number; exchange?: EqExchangeFilter } = {}) => {
     const p = new URLSearchParams();
     if (q.search) p.set('search', q.search);
     if (q.preset) p.set('preset', q.preset);
     if (q.symbols?.length) p.set('symbols', q.symbols.join(','));
     if (q.limit) p.set('limit', String(q.limit));
+    if (q.exchange && q.exchange !== 'NSE') p.set('exchange', q.exchange);
     return request<{ total: number; stocks: EqStock[] }>(`/stocks?${p}`);
   },
-  presets: () => request<EqPresetInfo[]>('/presets'),
+  presets: (exchange: EqExchangeFilter = 'NSE') => request<EqPresetInfo[]>(exchange === 'NSE' ? '/presets' : `/presets?exchange=${exchange}`),
   templates: () => request<EqTemplate[]>('/templates'),
 
   strategies: () => request<EqStrategy[]>('/strategies'),
@@ -87,6 +96,15 @@ export const eqApi = {
 
   startScreen: (r: EqScreenRequest) => send<EqScreenJob>('POST', '/screens', r),
   latestScreen: () => request<EqScreenJob | null>('/screens/latest'),
+  candleStatus: () => request<EqCandleStatus>('/candles/status'),
+  alerts: () => request<EqAlert[]>('/alerts'),
+  createAlert: (a: EqAlertInput) => send<EqAlert>('POST', '/alerts', a),
+  updateAlert: (id: string, a: EqAlertInput) => send<EqAlert>('PUT', `/alerts/${id}`, a),
+  removeAlert: (id: string) => send<void>('DELETE', `/alerts/${id}`),
+  alertRuns: () => request<EqAlertRun[]>('/alerts/runs'),
+  alertChannels: () => request<EqNotifyStatus>('/alerts/channels'),
+  testAlert: () => send<EqDelivery[]>('POST', '/alerts/test'),
+  paperBook: () => request<EqPaperBook>('/paper'),
   screenJob: (id: string) => request<EqScreenJob>(`/screens/${id}`),
   cancelScreen: (id: string) => send<EqScreenJob>('DELETE', `/screens/${id}`),
   startReturns: (r: EqReturnsRequest) => send<EqReturnsJob>('POST', '/returns', r),

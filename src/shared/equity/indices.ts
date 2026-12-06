@@ -255,6 +255,12 @@ export function indexAliases(symbol: string): string[] {
   return [ix.fno, ix.tv?.slice(ix.tv.indexOf(':') + 1)].filter((a): a is string => !!a);
 }
 
+/** The key of a BSE stock: Kite's BSE symbol + ".BSE" ("RAFL.BSE") — an NSE stock is its NSE symbol itself. */
+export const bseStockKey = (kiteSymbol: string) => `${kiteSymbol}.BSE`;
+export const isBseStock = (symbol: string) => symbol.endsWith('.BSE');
+/** A stock's symbol as the exchange writes it (no ".BSE"). */
+export const plainSymbol = (symbol: string) => (isBseStock(symbol) ? symbol.slice(0, -4) : symbol);
+
 /** An index rather than a stock (stocks have no spaces or ":"). */
 export const isIndexSymbol = (symbol: string) => symbol in EQ_INDICES || symbol.includes(' ') || symbol.includes(':');
 
@@ -263,5 +269,6 @@ export const isIndexSymbol = (symbol: string) => symbol in EQ_INDICES || symbol.
 export function tradingViewSymbol(symbol: string): string | null {
   const ix = EQ_INDICES[symbol];
   if (ix) return ix.tv;
-  return isIndexSymbol(symbol) ? null : `NSE:${symbol.replace(/-/g, '_')}`;
+  if (isIndexSymbol(symbol)) return null;
+  return isBseStock(symbol) ? `BSE:${plainSymbol(symbol).replace(/-/g, '_')}` : `NSE:${symbol.replace(/-/g, '_')}`;
 }

@@ -2,7 +2,7 @@
  * Equity catalog: indicators (parameters, outputs, units), operators, timeframes and stock-list presets.
  * The maths matches TradingView (Wilder RSI / ATR / ADX, EMA seeded with an SMA) — see server/equity/engine.
  */
-import type { EqIndicatorId, EqMaType, EqOperator, EqOrderRules, EqPreset, EqTimeframe, EqUnit, PriceField } from './types';
+import type { EqIndicatorId, EqLegTimeframe, EqMaType, EqOperator, EqOrderRules, EqPreset, EqTimeframe, EqUnit, PriceField } from './types';
 import type { EqIndexGroup } from './indices';
 
 export interface EqParamSpec {
@@ -135,6 +135,17 @@ export const EQ_TIMEFRAMES: Array<{ value: EqTimeframe; label: string; short: st
 ];
 
 export const EQ_TIMEFRAME: Record<EqTimeframe, (typeof EQ_TIMEFRAMES)[number]> = { '1d': EQ_TIMEFRAMES[0]!, '1w': EQ_TIMEFRAMES[1]! };
+
+/** The candles a condition can read (a leg's timeframe): daily, weekly, monthly. */
+export const EQ_LEG_TIMEFRAMES: Array<{ value: EqLegTimeframe; label: string; unit: string; rank: number; calendarDays: number }> = [
+  { value: '1d', label: 'Daily', unit: 'day', rank: 1, calendarDays: 1.6 },
+  { value: '1w', label: 'Weekly', unit: 'week', rank: 2, calendarDays: 7 },
+  { value: '1M', label: 'Monthly', unit: 'month', rank: 3, calendarDays: 31 },
+];
+export const EQ_LEG_TIMEFRAME: Record<EqLegTimeframe, (typeof EQ_LEG_TIMEFRAMES)[number]> = Object.fromEntries(EQ_LEG_TIMEFRAMES.map((t) => [t.value, t])) as Record<
+  EqLegTimeframe,
+  (typeof EQ_LEG_TIMEFRAMES)[number]
+>;
 
 export const PRICE_FIELDS: Array<{ value: PriceField; label: string }> = [
   { value: 'close', label: 'Close' },

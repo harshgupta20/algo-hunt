@@ -1,6 +1,6 @@
 /** zod schemas for equity payloads (shape only — meaning is checked by validate.ts). */
 import { z } from 'zod';
-import type { EqBacktestRequest, EqGroup, EqNode, EqReturnsRequest, EqScreenRequest, EqStrategyDefinition } from './types';
+import type { EqAlertInput, EqBacktestRequest, EqGroup, EqNode, EqReturnsRequest, EqScreenRequest, EqStrategyDefinition } from './types';
 
 const timeframe = z.enum(['1d', '1w']);
 const priceField = z.enum(['open', 'high', 'low', 'close', 'volume']);
@@ -29,6 +29,7 @@ const condition = z.object({
   left: operand,
   op: z.enum(['CROSSES_ABOVE', 'CROSSES_BELOW', 'GT', 'GTE', 'LT', 'LTE']),
   right: operand,
+  tf: z.enum(['1d', '1w', '1M']).optional(),
 });
 
 export const eqGroupSchema: z.ZodType<EqGroup> = z.lazy(() =>
@@ -64,7 +65,26 @@ export const eqWatchlistInputSchema = z.object({
   symbols: z.array(z.string().trim().min(1).max(40)).max(5000),
 });
 
-const symbols = z.array(z.string().trim().min(1).max(40)).min(1).max(5000);
+const symbols = z.array(z.string().trim().min(1).max(40)).min(1).max(8000);
+
+const PRESET_VALUES = ['NIFTY50', 'NIFTYNEXT50', 'NIFTY100', 'MIDCAP150', 'SMALLCAP250', 'NIFTY500', 'FNO', 'ALL', 'IDX_FNO', 'IDX_BROAD', 'IDX_SECTOR', 'IDX_THEME', 'IDX_STRATEGY', 'IDX_OTHER', 'IDX_BSE', 'IDX_ALL'] as const;
+
+/** How the stocks were chosen (the picker): a list (with the screener's exchange / market-cap filters), a watchlist, or picked. */
+const stockSourceSchema = z.union([
+  z.object({ kind: z.literal('PRESET'), preset: z.enum(PRESET_VALUES), exchange: z.enum(['NSE', 'BSE', 'BOTH']).optional(), minMcapCr: z.number().positive().max(1e8).nullable().optional() }),
+  z.object({ kind: z.literal('WATCHLIST'), id: z.string().min(1).max(64) }),
+  z.object({ kind: z.literal('PICK'), symbols }),
+]);
+
+export const eqAlertInputSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  strategyId: z.string().min(1).max(64),
+  source: stockSourceSchema,
+  stocksLabel: z.string().trim().max(120),
+  channels: z.object({ telegram: z.boolean(), email: z.boolean() }),
+  paper: z.boolean(),
+  enabled: z.boolean(),
+}) as z.ZodType<EqAlertInput>;
 
 export const eqBacktestRequestSchema = z
   .object({
@@ -76,13 +96,7 @@ export const eqBacktestRequestSchema = z
     capital: z.number().min(1_000).max(1e11).nullable(),
     maxPositions: z.number().int().min(1).max(5000).nullable(),
     stocksLabel: z.string().trim().max(120).optional(),
-    source: z
-      .union([
-        z.object({ kind: z.literal('PRESET'), preset: z.enum(['NIFTY50', 'NIFTYNEXT50', 'NIFTY100', 'MIDCAP150', 'SMALLCAP250', 'NIFTY500', 'FNO', 'ALL', 'IDX_FNO', 'IDX_BROAD', 'IDX_SECTOR', 'IDX_THEME', 'IDX_STRATEGY', 'IDX_OTHER', 'IDX_BSE', 'IDX_ALL']) }),
-        z.object({ kind: z.literal('WATCHLIST'), id: z.string().min(1).max(64) }),
-        z.object({ kind: z.literal('PICK'), symbols }),
-      ])
-      .optional(),
+    source: stockSourceSchema.optional(),
   })
   .refine((r) => r.strategyId || r.definition, 'strategyId or definition is required') as z.ZodType<EqBacktestRequest>;
 

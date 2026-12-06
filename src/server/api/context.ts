@@ -44,6 +44,8 @@ function build(): AppContext {
     // NSE index constituents (with sectors) from the market module; the F&O list from V2's catalogue.
     lists: async () => (await getLists())?.all.map((s) => ({ symbol: s.symbol, sector: s.sector, groups: s.groups })),
     fno: async () => (await v2.service.products({ kind: 'STOCK', needs: ['FUT'], limit: 5000 })).map((p) => p.symbol),
+    // Equity alerts go to the same Telegram chats / email recipients as F&O's (Futures & Options → Settings).
+    notifier: { status: () => v2.service.channelStatus(), send: (m, wanted) => v2.service.deliverMessage(m, wanted) },
   });
   const ai = createAiModule({ equity: equity.service });
   return { store, kiteAuth, upstoxAuth, historical, v2, equity, ai };

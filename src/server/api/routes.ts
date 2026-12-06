@@ -51,6 +51,15 @@ export function createRouter(ctx: AppContext): Router {
   r.get('/equity/returns/latest', eq.latestReturns); // before /equity/returns/:id
   r.get('/equity/returns/:id', eq.returnsJob);
   r.delete('/equity/returns/:id', eq.cancelReturns);
+  r.get('/equity/candles/status', eq.candleStatus);
+  r.get('/equity/alerts', eq.listAlerts);
+  r.post('/equity/alerts', eq.createAlert);
+  r.get('/equity/alerts/runs', eq.alertRuns); // before /equity/alerts/:id
+  r.get('/equity/alerts/channels', eq.alertChannels);
+  r.post('/equity/alerts/test', eq.testAlert);
+  r.get('/equity/paper', eq.paperBook);
+  r.put('/equity/alerts/:id', eq.updateAlert);
+  r.delete('/equity/alerts/:id', eq.removeAlert);
 
   // The trading AI assistant (Groq) — works through the Equity service's tools
   const ai = aiController(ctx);

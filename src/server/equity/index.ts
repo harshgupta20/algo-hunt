@@ -5,6 +5,9 @@
  */
 import { getConfig } from '../config/index';
 import { CandleCache, type DailySource } from './data/candles';
+import { CandleStore } from './data/candleStore';
+import { MarketCapList } from './data/marketCap';
+import type { Notifier } from './alerts/EquityAlerts';
 import { Universe, type UniverseDeps } from './data/universe';
 import { EquityService } from './EquityService';
 import { MemoryEquityStore } from './store/MemoryEquityStore';
@@ -16,9 +19,11 @@ export interface EquityModule {
   service: EquityService;
 }
 
-export function createEquityModule(deps: Pick<UniverseDeps, 'kite' | 'lists' | 'fno'> & { historical: DailySource; kiteConnected: () => Promise<boolean> }): EquityModule {
+export function createEquityModule(deps: Pick<UniverseDeps, 'kite' | 'lists' | 'fno'> & { historical: DailySource; kiteConnected: () => Promise<boolean>; notifier?: Notifier }): EquityModule {
   const store = getConfig().databaseUrl ? new PgEquityStore() : new MemoryEquityStore();
-  const universe = new Universe({ kite: deps.kite, lists: deps.lists, fno: deps.fno });
-  const candles = new CandleCache(deps.historical);
-  return { service: new EquityService({ store, universe, candles, kiteConnected: deps.kiteConnected }) };
+  const caps = new MarketCapList();
+  const universe = new Universe({ kite: deps.kite, lists: deps.lists, fno: deps.fno, caps: () => caps.get() });
+  // Candles kept on this computer (data/equity-candles) so scans don't wait for Kite.
+  const candles = new CandleCache(deps.historical, Date.now, new CandleStore());
+  return { service: new EquityService({ store, universe, candles, kiteConnected: deps.kiteConnected, notifier: deps.notifier }) };
 }

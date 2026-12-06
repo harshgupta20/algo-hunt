@@ -5,6 +5,7 @@
  */
 import type {
   EqBacktestJob,
+  EqExchangeFilter,
   EqBacktestRecord,
   EqBacktestRequest,
   EqBacktestResult,
@@ -23,29 +24,23 @@ import type {
   EqWatchlist,
   ValidationIssue,
 } from '@/shared/equity';
-import { EQ_TEMPLATES, hasErrors, normalizeDefinition, settleBars, validateDefinition } from '@/shared/equity';
+import { EQ_TEMPLATES, hasErrors, normalizeDefinition, settleDays, validateDefinition } from '@/shared/equity';
 import { addDays, onDates, type Bars } from './engine/bars';
 import { runBacktest, usesVolume, type StockCandles } from './engine/backtest';
 import { stockReturns } from './engine/returns';
 import { screenStock } from './engine/screen';
-import type { CandleCache } from './data/candles';
+import { KITE_DAYS_PER_REQUEST, type CandleCache } from './data/candles';
+import { CandleRefresh, type RefreshStock } from './data/refresh';
 import type { Universe } from './data/universe';
+import { EquityAlerts, type Notifier } from './alerts/EquityAlerts';
 import { JobCancelled, Jobs, type JobRun } from './jobs';
 import type { EquityStore, WatchlistInput } from './store/EquityStore';
 import { childLogger } from '../utils/logger';
+import { EquityError } from './errors';
 
 const log = childLogger('equity');
 
-export class EquityError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly issues?: ValidationIssue[],
-  ) {
-    super(message);
-    this.name = 'EquityError';
-  }
-}
+export { EquityError };
 
 export interface EquityDeps {
   store: EquityStore;
@@ -53,6 +48,8 @@ export interface EquityDeps {
   candles: CandleCache;
   /** Kite logged in (backtests and screens need its candles). */
   kiteConnected: () => Promise<boolean>;
+  /** Telegram / email for alerts (the app's notification settings). */
+  notifier?: Notifier;
   now?: () => number;
 }
 
@@ -60,13 +57,13 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /** Calendar days of daily candles to fetch before the period so every indicator has settled. */
 export function warmupDays(d: EqStrategyDefinition): number {
-  // ~245 trading days a year (+ a margin for holidays); weekly candles need 7 calendar days each.
-  return Math.max(60, Math.ceil(settleBars(d) * (d.timeframe === '1w' ? 7 : 1.6)) + 30);
+  // ~245 trading days a year (+ a margin for holidays); weekly candles need 7 calendar days each, monthly 31 (each
+  // condition on its own timeframe — settleDays).
+  return Math.max(60, Math.ceil(settleDays(d)) + 30);
 }
 
 /** Kite's daily candles begin on 3 Jan 2000, and it serves up to 1,900 days per request (KiteHistoricalProvider). */
 export const HISTORY_START = '2000-01-01';
-const KITE_DAYS_PER_REQUEST = 1900;
 
 /**
  * First date of daily candles to fetch for data ending `to` whose checks start at `from`: the warm-up every
@@ -94,21 +91,81 @@ export class EquityService {
   private readonly screens: Jobs<EqScreenRequest, EqScreenResult>;
   private readonly returnRuns: Jobs<EqReturnsRequest, EqReturnsResult>;
 
+  readonly alerts: EquityAlerts;
+  private readonly refresh: CandleRefresh;
+  private ticking = false;
+
   constructor(private readonly deps: EquityDeps) {
     this.now = deps.now ?? Date.now;
     this.backtests = new Jobs('BACKTEST', this.now);
     this.screens = new Jobs('SCREEN', this.now);
     this.returnRuns = new Jobs('RETURNS', this.now);
+    this.alerts = new EquityAlerts({
+      store: deps.store,
+      universe: deps.universe,
+      candles: deps.candles,
+      kiteConnected: deps.kiteConnected,
+      notifier: deps.notifier,
+      now: this.now,
+      checked: (d) => this.checked(d),
+      historyFrom,
+      benchmark: async (from, to) => {
+        const token = await deps.universe.benchmarkToken().catch(() => null);
+        return token ? deps.candles.daily(token, from, to, { fetched: 0, cached: 0 }).catch(() => null) : null;
+      },
+    });
+    this.refresh = new CandleRefresh({
+      candles: deps.candles,
+      stocks: () => this.refreshOrder(),
+      kiteConnected: deps.kiteConnected,
+      busy: () => this.backtests.running() || this.screens.running() || this.returnRuns.running() || this.alerts.running,
+      now: this.now,
+    });
+  }
+
+  // ---- background (every minute, background.ts) -------------------------------------------------------
+
+  /** Alerts due after a close, then the stored candles brought up to date (in the background). */
+  async tick(): Promise<void> {
+    if (this.ticking) return;
+    this.ticking = true;
+    try {
+      const out = await this.alerts.checkDue();
+      if (out) log.info(out, 'equity alerts checked');
+    } catch (err) {
+      log.warn({ err: msg(err) }, 'equity alert check failed');
+    } finally {
+      this.ticking = false;
+    }
+    void this.refresh.start();
+  }
+
+  stopBackground() {
+    this.refresh.stop();
+  }
+
+  /** Every stock and index in the order the candle refresh takes them: alerts' stocks, NIFTY 500, other NSE, indices, BSE-only, BSE twins. */
+  private async refreshOrder(): Promise<RefreshStock[]> {
+    const [all, alertSyms] = await Promise.all([this.deps.universe.all(), this.alerts.alertSymbols().catch(() => new Set<string>())]);
+    const rank = (s: (typeof all)[number]) => (alertSyms.has(s.symbol) ? 0 : s.index ? 3 : s.exchange === 'BSE' ? (s.twin ? 5 : 4) : s.presets.includes('NIFTY500') ? 1 : 2);
+    return all
+      .map((s) => ({ s, r: rank(s) }))
+      .sort((a, b) => a.r - b.r)
+      .map(({ s }) => ({ token: s.token, symbol: s.symbol, group: s.index ? 'INDICES' : s.exchange === 'BSE' ? 'BSE' : 'NSE' }));
+  }
+
+  async candleStatus() {
+    return this.refresh.status(await this.deps.kiteConnected().catch(() => false));
   }
 
   // ---- universe --------------------------------------------------------------------------------------
 
-  stocks(q: { search?: string; preset?: EqPreset; symbols?: string[]; limit?: number }) {
+  stocks(q: { search?: string; preset?: EqPreset; symbols?: string[]; limit?: number; exchange?: EqExchangeFilter }) {
     return this.deps.universe.search(q);
   }
 
-  presets() {
-    return this.deps.universe.presets();
+  presets(exchange?: EqExchangeFilter) {
+    return this.deps.universe.presets(exchange);
   }
 
   // ---- strategies ------------------------------------------------------------------------------------
@@ -366,18 +423,24 @@ export class EquityService {
     const def = await this.definitionOf(req);
     await this.requireKite('screen');
     const { found, unknown } = await this.deps.universe.resolve(req.symbols);
-    if (!found.length) throw new EquityError(400, `None of these are NSE stocks or indices: ${unknown.slice(0, 10).join(', ')}`);
+    if (!found.length) throw new EquityError(400, `None of these are stocks or indices we know: ${unknown.slice(0, 10).join(', ')}`);
     const today = this.deps.candles.endDate('9999-12-31');
     const from = historyFrom(def, today, today);
+    const bySymbol = new Map(found.map((s) => [s.symbol, s]));
     return this.screens.start({ strategyName: def.name, request: req, total: found.length }, async (run) => {
       const rows: EqScreenRow[] = [];
       const indices = found.some((s) => s.index);
-      await this.fetchAll(found, from, today, run, indices ? await this.marketDays(from, today, run) : null, (c) => rows.push(screenStock(def, c, today)));
+      await this.fetchAll(found, from, today, run, indices ? await this.marketDays(from, today, run) : null, (c) => {
+        const s = bySymbol.get(c.symbol);
+        rows.push({ ...screenStock(def, c, today), ...(s?.exchange ? { exchange: s.exchange, mcapCr: s.mcapCr ?? null } : {}) });
+      });
       const rank = (r: EqScreenRow) => (r.fresh ? 0 : r.entry ? 1 : r.error ? 3 : 2);
       rows.sort((a, b) => rank(a) - rank(b) || a.symbol.localeCompare(b.symbol));
       const notes = [`Each stock at its last completed ${def.timeframe === '1w' ? 'week' : 'daily close'} (data up to ${today}).`];
       if (indices && usesVolume(def)) notes.push('Kite has no volume for indices (always 0) — this strategy’s volume conditions don’t work on them.');
-      if (unknown.length) notes.push(`Not NSE stocks or indices (skipped): ${unknown.join(', ')}`);
+      const capNote = await this.deps.universe.capsNote(found);
+      if (capNote) notes.push(capNote);
+      if (unknown.length) notes.push(`Not stocks or indices we know (skipped): ${unknown.join(', ')}`);
       return { strategyName: def.name, timeframe: def.timeframe, rows, requests: run.stats.fetched, notes };
     });
   }

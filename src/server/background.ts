@@ -10,6 +10,8 @@
  *   paper sync    paper trades are kept on this computer during the day (data/paper-book.json) and go to the
  *                 database a few minutes after each market's close — checked every minute, and at start for a
  *                 close that passed while the app was off (memory mode only; otherwise they're saved at once).
+ *   equity        every minute: Equity alerts due after a close (Telegram / email, paper trades), then every
+ *                 stock's daily candles brought up to date on this computer so scans don't wait for Kite.
  *   on stop       saves the records still waiting for the database (or keeps them for the next start).
  *
  * Nothing runs on Vercel (serverless).
@@ -77,6 +79,18 @@ export async function startBackground(): Promise<void> {
     setTimeout(() => void paperSync(), 30_000).unref();
     setInterval(() => void paperSync(), 60_000).unref();
   }
+
+  // Equity: alerts after each close, and every stock's candles kept on this computer (quick scans). Every minute.
+  const equityTick = async () => {
+    try {
+      const { getContext } = await import('./api/context');
+      await getContext().equity.service.tick();
+    } catch (err) {
+      log.warn({ err: err instanceof Error ? err.message : String(err) }, 'equity background check failed');
+    }
+  };
+  setTimeout(() => void equityTick(), 45_000).unref();
+  setInterval(() => void equityTick(), 60_000).unref();
 
   let stopping = false;
   const stop = async () => {
