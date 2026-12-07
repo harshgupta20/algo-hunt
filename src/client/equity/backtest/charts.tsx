@@ -12,11 +12,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import type { EqCurvePoint } from '@/shared/equity';
-import { Tooltip } from '../../components/Tooltip';
+import { Tooltip, type TooltipContent } from '../../components/Tooltip';
 import { pct, shortDate } from '../format';
 import { E } from '../help';
 
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -41,7 +41,7 @@ export function compactInr(n: number): string {
 }
 
 /** Clean axis ticks (1 / 2 / 2.5 / 5 × 10^k steps). */
-function ticks(min: number, max: number, count = 5): number[] {
+export function ticks(min: number, max: number, count = 5): number[] {
   if (!(max > min)) return [min];
   const raw = (max - min) / count;
   const mag = 10 ** Math.floor(Math.log10(raw));
@@ -56,7 +56,8 @@ const PAD = { left: 64, right: 84, top: 10, bottom: 22 };
 /** Drawdown axis label with the tick's own precision (−0.5%, not a second “−1%”). */
 const ddTick = (v: number) => (v === 0 ? '0%' : `−${Number(Math.abs(v).toFixed(2))}%`);
 
-export function CurveCharts({ points, capital }: { points: EqCurvePoint[]; capital: number | null }) {
+/** `label` / `help`: what the line is (a backtest's strategy by default; the Journal's booked P&L). */
+export function CurveCharts({ points, capital, label = 'Strategy', help = E.backtest.curve }: { points: EqCurvePoint[]; capital: number | null; label?: string; help?: TooltipContent }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const hasBench = points.some((p) => p.benchmark !== undefined);
@@ -135,9 +136,9 @@ export function CurveCharts({ points, capital }: { points: EqCurvePoint[]; capit
   return (
     <div ref={ref} className="relative w-full select-none">
       <div className="mb-1 flex flex-wrap items-center gap-4 text-[11px] text-slate-400">
-        <Tooltip content={E.backtest.curve}>
+        <Tooltip content={help}>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-0.5 w-4 rounded bg-accent" /> Strategy
+            <span className="inline-block h-0.5 w-4 rounded bg-accent" /> {label}
           </span>
         </Tooltip>
         {hasBench && (
@@ -208,13 +209,18 @@ export function CurveCharts({ points, capital }: { points: EqCurvePoint[]; capit
           <div className="flex items-center gap-2">
             <span className="inline-block h-0.5 w-3 rounded bg-accent" />
             <span className="font-semibold tabular-nums text-slate-100">{compactInr(hp.equity)}</span>
-            <span className="text-slate-500">strategy</span>
+            <span className="text-slate-500">{label.toLowerCase()}</span>
           </div>
           {hp.benchmark !== undefined && (
             <div className="flex items-center gap-2">
               <span className="inline-block h-0.5 w-3 rounded bg-slate-500" />
               <span className="font-semibold tabular-nums text-slate-100">{compactInr(hp.benchmark)}</span>
               <span className="text-slate-500">NIFTY 50</span>
+            </div>
+          )}
+          {hp.invested !== undefined && (
+            <div className="mt-1 text-[11px] text-slate-400">
+              <span className="tabular-nums text-slate-200">{compactInr(hp.invested)}</span> in {hp.holding ?? 0} stock{hp.holding === 1 ? '' : 's'}
             </div>
           )}
           {capital !== null && (

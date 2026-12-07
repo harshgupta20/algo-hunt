@@ -105,7 +105,7 @@ export function summarize(r: EqBacktestResult) {
   }
   // The two halves of the period: is the edge steady or one good stretch?
   let halves = null;
-  if (first && last && r.capital !== null && r.curve.length > 4) {
+  if (first && last && (r.capital !== null || r.invested) && r.curve.length > 4) {
     const mid = r.curve[Math.floor(r.curve.length / 2)]!;
     const half = (a: EqCurvePoint, b: EqCurvePoint) => ({ from: a.date, to: b.date, cagr: r1(cagr(a.equity, b.equity, a.date, b.date)), nifty: a.benchmark && b.benchmark ? r1(cagr(a.benchmark, b.benchmark, a.date, b.date)) : null });
     halves = [half(first, mid), half(mid, last)];
@@ -117,6 +117,8 @@ export function summarize(r: EqBacktestResult) {
     period: `${r.from} → ${r.to}`,
     instruments: r.symbols,
     capital: r.capital,
+    /** Money in trades; with capital null, returnPct / cagrPct / maxDrawdownPct are measured on invested.most. */
+    invested: r.invested ? { most: r2(r.invested.most), mostStocks: r.invested.mostStocks, mostDate: r.invested.mostDate, average: r2(r.invested.average) } : null,
     result: { finalEquity: r2(r.finalEquity), netPnl: r2(r.netPnl), returnPct: r1(r.returnPct), cagrPct: r1(r.cagrPct), maxDrawdownPct: r1(r.maxDrawdownPct) },
     nifty50: r.benchmark ? { returnPct: r1(r.benchmark.returnPct), cagrPct: r1(r.benchmark.cagrPct), maxDrawdownPct: r1(r.benchmark.maxDrawdownPct) } : null,
     trades: {

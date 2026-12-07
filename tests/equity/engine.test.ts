@@ -220,6 +220,30 @@ describe('money', () => {
     expect(run(def, [['BBB', rows], ['AAA', rows]], { capital: null }).trades).toHaveLength(2);
   });
 
+  it('no capital limit: returns are on the most money in trades at once (the trader’s ₹1 lakh a buy × stocks held)', () => {
+    // ₹1 lakh a buy, sold after 2 checks. AAA 6–8 Jan (100 → 110: +₹10,000), BBB 7–9 Jan (flat), CCC 9–13 Jan (100 → 95: −₹5,000).
+    // Held together: 7 and 8 Jan (AAA + BBB, ₹2 lakh) — AAA sells at the 8 Jan close, so that day counts ₹2 lakh too.
+    const lakh = plain({ entry: { when: all('e', cond('e1', price('close'), 'GT', num(0))), trigger: 'BECOMES_TRUE' }, exit: { ...plain({}).exit, maxBars: 2 }, sizing: { mode: 'AMOUNT', value: 100_000 } });
+    const r = run(lakh, [['AAA', daily('2025-01-06', [100, 105, 110])], ['BBB', daily('2025-01-07', [100, 100, 100])], ['CCC', daily('2025-01-09', [100, 95, 95])]], { capital: null });
+    expect(oldestFirst(r.trades).map((t) => [t.symbol, t.netPnl])).toEqual([['AAA', 10_000], ['BBB', 0], ['CCC', -5_000]]);
+    expect(r.invested).toEqual({ most: 200_000, mostDate: '2025-01-07', mostStocks: 2, average: 133_333.33 }); // (1 + 2 + 2 + 1 + 1 + 1) lakh ÷ 6 days
+    expect(r).toMatchObject({ capital: null, finalEquity: null, netPnl: 5_000, returnPct: 2.5, cagrPct: null, maxDrawdownPct: -2.38, maxDrawdown: -5_000 });
+    // The account starts with the ₹2 lakh: 2,00,000 → 2,05,000 → 2,10,000 (AAA sold) → 2,10,000 → 2,05,000 (CCC at 95).
+    expect(r.curve.map((p) => [p.date, p.equity, p.invested, p.holding])).toEqual([
+      ['2025-01-06', 200_000, 100_000, 1],
+      ['2025-01-07', 205_000, 200_000, 2],
+      ['2025-01-08', 210_000, 200_000, 2],
+      ['2025-01-09', 210_000, 100_000, 1],
+      ['2025-01-10', 205_000, 100_000, 1],
+      ['2025-01-13', 205_000, 100_000, 1],
+    ]);
+    expect(r.monthly).toEqual([{ month: '2025-01', returnPct: 2.5 }]);
+    expect(r.notes.some((n) => n.includes('₹2,00,000 — the most money in trades at once (2 stocks on 2025-01-07)'))).toBe(true);
+    // With a starting capital, % stay on the capital; the money in trades is still reported.
+    const capped = run(lakh, [['AAA', daily('2025-01-06', [100, 105, 110])], ['BBB', daily('2025-01-07', [100, 100, 100])]], { capital: 1_000_000 });
+    expect(capped).toMatchObject({ returnPct: 1, invested: { most: 200_000, mostStocks: 2 } });
+  });
+
   it('Zerodha delivery charges per order', () => {
     expect(orderCharges('BUY', 100_000)).toBe(118.74); // STT 100 + exchange 3.07 + SEBI 0.10 + stamp 15 + GST 0.57
     expect(orderCharges('SELL', 100_000)).toBe(119.08); // STT 100 + exchange 3.07 + SEBI 0.10 + GST 0.57 + DP 15.34 (GST included)

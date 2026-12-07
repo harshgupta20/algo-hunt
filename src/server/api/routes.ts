@@ -11,6 +11,7 @@ import { marketController } from './controllers/marketController';
 import { v2Controller } from './controllers/v2Controller';
 import { equityController } from './controllers/equityController';
 import { aiController } from './controllers/aiController';
+import { journalController } from './controllers/journalController';
 
 export function createRouter(ctx: AppContext): Router {
   const r = new Router();
@@ -40,6 +41,15 @@ export function createRouter(ctx: AppContext): Router {
   r.get('/equity/backtests/latest', eq.latestBacktest); // before /equity/backtests/:id
   r.get('/equity/backtests/:id', eq.backtestJob);
   r.delete('/equity/backtests/:id', eq.cancelBacktest);
+  r.post('/equity/exit-comparisons', eq.startExitComparison);
+  r.get('/equity/exit-comparisons/latest', eq.latestExitComparison); // before /equity/exit-comparisons/:id
+  r.get('/equity/exit-comparisons/:id', eq.exitComparisonJob);
+  r.delete('/equity/exit-comparisons/:id', eq.cancelExitComparison);
+  r.post('/equity/rise-studies', eq.startRiseStudy);
+  r.get('/equity/rise-studies/latest', eq.latestRiseStudy); // before /equity/rise-studies/:id
+  r.get('/equity/rise-studies/:id', eq.riseStudyJob);
+  r.delete('/equity/rise-studies/:id', eq.cancelRiseStudy);
+  r.get('/equity/candles', eq.candles);
   r.get('/equity/backtest-history', eq.backtestHistory);
   r.get('/equity/backtest-history/:id', eq.backtestRecord);
   r.delete('/equity/backtest-history/:id', eq.removeBacktestRecord);
@@ -60,6 +70,18 @@ export function createRouter(ctx: AppContext): Router {
   r.get('/equity/paper', eq.paperBook);
   r.put('/equity/alerts/:id', eq.updateAlert);
   r.delete('/equity/alerts/:id', eq.removeAlert);
+
+  // Journal — the trader's own trades across accounts (entered here or read from a Google Form's sheet)
+  const jr = journalController(ctx);
+  r.get('/journal', jr.state);
+  r.put('/journal/settings', jr.saveSettings);
+  r.post('/journal/orders', jr.addOrder);
+  r.post('/journal/orders/edit', jr.editRows); // before /journal/orders/:id
+  r.put('/journal/orders/:id', jr.updateOrder);
+  r.delete('/journal/orders/:id', jr.removeOrder);
+  r.post('/journal/sources/preview', jr.preview); // before /journal/sources/:id/sync
+  r.post('/journal/sources/:id/sync', jr.sync);
+  r.get('/journal/quotes', jr.quotes);
 
   // The trading AI assistant (Groq) — works through the Equity service's tools
   const ai = aiController(ctx);

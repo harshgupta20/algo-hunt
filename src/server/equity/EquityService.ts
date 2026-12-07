@@ -10,23 +10,32 @@ import type {
   EqBacktestRequest,
   EqBacktestResult,
   EqBacktestRun,
+  EqCandleRow,
+  EqExitJob,
+  EqExitRequest,
+  EqExitResult,
   EqPreset,
   EqReturnsJob,
   EqReturnsRequest,
   EqReturnsResult,
   EqReturnsRow,
+  EqRiseJob,
+  EqRiseResult,
   EqScreenJob,
   EqScreenRequest,
   EqScreenResult,
   EqScreenRow,
+  EqStock,
   EqStrategy,
   EqStrategyDefinition,
   EqWatchlist,
   ValidationIssue,
 } from '@/shared/equity';
-import { EQ_TEMPLATES, hasErrors, normalizeDefinition, settleDays, validateDefinition } from '@/shared/equity';
+import { EQ_RISE_LEVELS, EQ_RISE_WINDOWS, EQ_TEMPLATES, defaultExitOptions, hasErrors, normalizeDefinition, normalizeExitOptions, settleDays, validateDefinition } from '@/shared/equity';
 import { addDays, onDates, type Bars } from './engine/bars';
 import { runBacktest, usesVolume, type StockCandles } from './engine/backtest';
+import { compareExits, exitRuns } from './engine/exits';
+import { riseStudy } from './engine/rise';
 import { stockReturns } from './engine/returns';
 import { screenStock } from './engine/screen';
 import { KITE_DAYS_PER_REQUEST, type CandleCache } from './data/candles';
@@ -90,16 +99,21 @@ export class EquityService {
   private readonly backtests: Jobs<EqBacktestRequest, EqBacktestResult>;
   private readonly screens: Jobs<EqScreenRequest, EqScreenResult>;
   private readonly returnRuns: Jobs<EqReturnsRequest, EqReturnsResult>;
+  private readonly exitComparisons: Jobs<EqExitRequest, EqExitResult>;
+  private readonly riseStudies: Jobs<EqBacktestRequest, EqRiseResult>;
 
   readonly alerts: EquityAlerts;
   private readonly refresh: CandleRefresh;
   private ticking = false;
+  private refs: { at: number; list: Array<{ symbol: string; name: string; rank: number }> } | null = null;
 
   constructor(private readonly deps: EquityDeps) {
     this.now = deps.now ?? Date.now;
     this.backtests = new Jobs('BACKTEST', this.now);
     this.screens = new Jobs('SCREEN', this.now);
     this.returnRuns = new Jobs('RETURNS', this.now);
+    this.exitComparisons = new Jobs('EXITS', this.now);
+    this.riseStudies = new Jobs('RISE', this.now);
     this.alerts = new EquityAlerts({
       store: deps.store,
       universe: deps.universe,
@@ -118,7 +132,7 @@ export class EquityService {
       candles: deps.candles,
       stocks: () => this.refreshOrder(),
       kiteConnected: deps.kiteConnected,
-      busy: () => this.backtests.running() || this.screens.running() || this.returnRuns.running() || this.alerts.running,
+      busy: () => this.backtests.running() || this.screens.running() || this.returnRuns.running() || this.exitComparisons.running() || this.riseStudies.running() || this.alerts.running,
       now: this.now,
     });
   }
@@ -166,6 +180,64 @@ export class EquityService {
 
   presets(exchange?: EqExchangeFilter) {
     return this.deps.universe.presets(exchange);
+  }
+
+  /**
+   * Stocks as a trader writes them (the Journal): the symbol ("TATAMOTORS", "NSE:TATAMOTORS"), a BSE key, or the
+   * company's name ("Tata Motors", "Tata Motors Ltd") — NSE first. Text that matches none is left out.
+   */
+  async findStocks(texts: string[]): Promise<Map<string, EqStock>> {
+    const all = (await this.deps.universe.all()).filter((s) => !s.index);
+    const bySymbol = new Map(all.map((s) => [s.symbol, s]));
+    const plain = (n: string) =>
+      n
+        .toUpperCase()
+        .replace(/[.&,'-]/g, ' ')
+        .replace(/\b(LIMITED|LTD|THE|INDIA|CO|COMPANY)\b/g, ' ')
+        .replace(/\s+/g, '');
+    const byName = new Map<string, EqStock>();
+    for (const s of [...all].sort((a, b) => (a.exchange === 'NSE' ? 0 : 1) - (b.exchange === 'NSE' ? 0 : 1))) {
+      const k = plain(s.name);
+      if (k && !byName.has(k)) byName.set(k, s);
+    }
+    const out = new Map<string, EqStock>();
+    for (const t of texts) {
+      const up = t.trim().toUpperCase();
+      const s = bySymbol.get(up) ?? bySymbol.get(up.replace(/\s+/g, '')) ?? byName.get(plain(up));
+      if (s) out.set(t, s);
+    }
+    return out;
+  }
+
+  /**
+   * Every stock (no indices) with how well known it is — NIFTY 50 = 0 … in no index = 6 (ETFs / iNAVs last) — for
+   * reading the names a trader writes ("RIL", "Rel. Ind."). A company on both exchanges: its NSE stock only. Kept
+   * 30 minutes (the same list object meanwhile, so the journal's matcher is built once).
+   */
+  async stockRefs(): Promise<Array<{ symbol: string; name: string; rank: number }>> {
+    if (this.refs && this.now() - this.refs.at < 30 * 60_000) return this.refs.list;
+    const all = await this.deps.universe.all();
+    const nse = new Set(all.filter((s) => !s.index && s.exchange !== 'BSE').map((s) => s.symbol));
+    const RANK: Array<[EqStock['presets'][number], number]> = [['NIFTY50', 0], ['NIFTYNEXT50', 1], ['NIFTY100', 1], ['MIDCAP150', 2], ['NIFTY500', 3], ['SMALLCAP250', 3], ['LIQ100', 4]];
+    const list = all
+      .filter((s) => !s.index && !(s.exchange === 'BSE' && s.twin && nse.has(s.twin)))
+      .map((s) => ({
+        symbol: s.symbol,
+        name: s.name,
+        rank: /\b(INAV|ETF|BEES)\b/.test(s.name) ? 9 : (RANK.find(([p]) => s.presets.includes(p))?.[1] ?? 6) + (s.exchange === 'BSE' ? 1 : 0),
+      }));
+    this.refs = { at: this.now(), list };
+    return list;
+  }
+
+  /** The last two daily closes stored for each stock (memory or this computer's candle files — no Kite call). */
+  storedCloses(tokens: number[]): Map<number, { date: string; close: number; prevClose: number | null }> {
+    const out = new Map<number, { date: string; close: number; prevClose: number | null }>();
+    for (const t of tokens) {
+      const c = this.deps.candles.lastCloses(t);
+      if (c) out.set(t, c);
+    }
+    return out;
   }
 
   // ---- strategies ------------------------------------------------------------------------------------
@@ -290,12 +362,12 @@ export class EquityService {
   }
 
   /** Checks a backtest request and resolves its stocks (before anything is fetched). */
-  private async prepareBacktest(req: EqBacktestRequest) {
+  private async prepareBacktest(req: EqBacktestRequest, o: { money?: boolean } = {}) {
     const def = await this.definitionOf(req);
     // For the history: the saved strategy and its version (a builder draft has neither).
     const saved = !req.definition && req.strategyId ? await this.getStrategy(req.strategyId) : null;
     if (req.from > req.to) throw new EquityError(400, '“From” must be on or before “to”');
-    if (def.sizing.mode === 'PERCENT' && req.capital === null) throw new EquityError(400, '“% of the account” sizing needs a starting capital — set one or size by ₹ / shares');
+    if (o.money !== false && def.sizing.mode === 'PERCENT' && req.capital === null) throw new EquityError(400, '“% of the account” sizing needs a starting capital — set one or size by ₹ / shares');
     await this.requireKite('backtest on');
     const { found, unknown } = await this.deps.universe.resolve(req.symbols);
     if (!found.length) throw new EquityError(400, `None of these are NSE stocks or indices: ${unknown.slice(0, 10).join(', ')}`);
@@ -416,6 +488,121 @@ export class EquityService {
   cancelBacktest(id: string): EqBacktestJob {
     const j = this.backtests.cancel(id);
     if (!j) throw new EquityError(404, 'This backtest is no longer in memory');
+    return j;
+  }
+
+  /**
+   * The exit comparison: the backtest's strategy, stocks, period and money once per way of closing a trade, with and
+   * without its target (engine/exits.ts). Candles are fetched once (the longest warm-up any exit needs); nothing goes
+   * into the history — "Backtest it" on a row runs that one as a normal backtest.
+   */
+  async startExitComparison(req: EqExitRequest): Promise<EqExitJob> {
+    const p = await this.prepareBacktest(req);
+    const exits = normalizeExitOptions(req.exits ?? defaultExitOptions()).filter((o) => o.on);
+    const runs = exitRuns(p.def, exits);
+    if (!runs.length) throw new EquityError(400, 'No exit to compare for this strategy');
+    const fetchFrom = runs.reduce((m, r) => {
+      const f = historyFrom(r.def, req.from, p.end);
+      return f < m ? f : m;
+    }, p.fetchFrom);
+    return this.exitComparisons.start({ strategyName: p.def.name, request: req, total: p.found.length }, async (run) => {
+      const bench = await this.marketDays(fetchFrom, p.end, run);
+      const candles = await this.fetchAll(p.found, fetchFrom, p.end, run, bench);
+      run.checkpoint();
+      run.progress({ phase: 'RUN', done: 0, total: runs.length, current: null });
+      const t0 = this.now();
+      const { rows, benchmark } = await compareExits(p.def, runs, req, candles, bench, p.end, {
+        checkpoint: () => run.checkpoint(),
+        progress: (done, total, current) => run.progress({ done, total, current }),
+        pause: () => new Promise((r) => setImmediate(r)),
+      });
+      const sl = p.def.exit.stopLossPct;
+      const notes = [
+        `Same entry, stocks, period and money per buy on every row — only how a trade closes changes. ${sl !== null ? `Your stop-loss (${sl}%) stays on every row.` : 'No stop-loss (the strategy has none).'}${p.def.exit.targetPct !== null ? ` Each exit is run with your target (+${p.def.exit.targetPct}%) and without it (winners run until the exit or the stop).` : ''}`,
+        req.capital === null ? 'No starting capital: every signal is taken, and each row’s % is on the most money in trades at once for that exit.' : `Starting capital ₹${req.capital.toLocaleString('en-IN')}: each row’s % is on it.`,
+        'The best exit over one period isn’t a promise for the next — prefer one that does well in every year (the year columns), not just in total.',
+      ];
+      if (p.unknown.length) notes.push(`Not NSE stocks or indices (skipped): ${p.unknown.join(', ')}`);
+      const errors = candles.filter((c) => c.error || !c.daily?.length).length;
+      if (errors) notes.push(`${errors} stock(s) had no candles and were left out.`);
+      return { strategyName: p.def.name, definition: p.def, from: req.from, to: req.to, symbols: candles.length, capital: req.capital, maxPositions: req.maxPositions, exits, rows, benchmark, requests: run.stats.fetched, seconds: Math.round((this.now() - t0) / 100) / 10, notes };
+    });
+  }
+
+  /**
+   * How far it rises after the trigger: every time the strategy's entry rules turn true on the stocks in the period
+   * (whatever the money or stocks already held), the highest price within 1W … 6M after the buy and until the
+   * strategy's own exit (engine/rise.ts). Memory only, like the exit comparison.
+   */
+  async startRiseStudy(req: EqBacktestRequest): Promise<EqRiseJob> {
+    const p = await this.prepareBacktest(req, { money: false });
+    return this.riseStudies.start({ strategyName: p.def.name, request: req, total: p.found.length }, async (run) => {
+      const bench = await this.marketDays(p.fetchFrom, p.end, run);
+      const candles = await this.fetchAll(p.found, p.fetchFrom, p.end, run, bench);
+      run.checkpoint();
+      run.progress({ phase: 'RUN', done: 0, total: candles.length, current: null });
+      const t0 = this.now();
+      const triggers = await riseStudy(p.def, req, candles, bench, p.end, {
+        checkpoint: () => run.checkpoint(),
+        progress: (done, total, current) => run.progress({ done, total, current }),
+        pause: () => new Promise((r) => setImmediate(r)),
+      });
+      const x = p.def.exit;
+      const exits = [x.targetPct !== null ? `target +${x.targetPct}%` : null, x.stopLossPct !== null ? `stop-loss ${x.stopLossPct}%` : null, x.trailingStopPct !== null ? `trailing stop ${x.trailingStopPct}%` : null, x.when ? 'your exit conditions' : null, x.maxBars !== null ? `time exit after ${x.maxBars} candles` : null].filter(Boolean);
+      const notes = [
+        'A trigger = a close where your entry rules turned true (true now, not at the check before). Each one is bought at the next trading day’s open and measured from that price — every trigger on every stock, even when the stock was still held from an earlier one or the money would have run out.',
+        `“Within 1W … 6M” = the highest high in the next 5 · 10 · 21 · 63 · 126 trading days, whatever your exits say. “Until your exit” = the same trade closed by your own exits (${exits.join(', ') || 'none'}), exactly as the backtest closes it.`,
+      ];
+      if (p.unknown.length) notes.push(`Not NSE stocks or indices (skipped): ${p.unknown.join(', ')}`);
+      const errors = candles.filter((c) => c.error || !c.daily?.length).length;
+      if (errors) notes.push(`${errors} stock(s) had no candles and were left out.`);
+      return { strategyName: p.def.name, definition: p.def, from: req.from, to: req.to, symbols: candles.length, windows: EQ_RISE_WINDOWS, levels: EQ_RISE_LEVELS, triggers, requests: run.stats.fetched, seconds: Math.round((this.now() - t0) / 100) / 10, notes };
+    });
+  }
+
+  riseStudyJob(id: string): EqRiseJob {
+    const j = this.riseStudies.get(id);
+    if (!j) throw new EquityError(404, 'This study is no longer in memory (the app restarted, or it finished over an hour ago) — run it again');
+    return j;
+  }
+
+  latestRiseStudy(): EqRiseJob | null {
+    return this.riseStudies.latest();
+  }
+
+  cancelRiseStudy(id: string): EqRiseJob {
+    const j = this.riseStudies.cancel(id);
+    if (!j) throw new EquityError(404, 'This study is no longer in memory');
+    return j;
+  }
+
+  /** One stock's daily candles for a chart (from memory or this computer's store when there; otherwise Kite). */
+  async candleRows(symbol: string, from: string, to: string): Promise<EqCandleRow[]> {
+    if (from > to) throw new EquityError(400, '“From” must be on or before “to”');
+    const { found } = await this.deps.universe.resolve([symbol]);
+    const s = found[0];
+    if (!s) throw new EquityError(404, `${symbol} isn’t an NSE stock or index`);
+    const d = await this.deps.candles.daily(s.token, from, to, { fetched: 0, cached: 0 }).catch((err: unknown) => {
+      throw new EquityError(409, `No candles for ${symbol}: ${err instanceof Error ? err.message : String(err)} — is Kite logged in?`);
+    });
+    const out: EqCandleRow[] = [];
+    for (let i = 0; i < d.length; i++) if (d.date[i]! >= from && d.date[i]! <= to) out.push({ date: d.date[i]!, open: d.open[i]!, high: d.high[i]!, low: d.low[i]!, close: d.close[i]! });
+    return out;
+  }
+
+  exitComparisonJob(id: string): EqExitJob {
+    const j = this.exitComparisons.get(id);
+    if (!j) throw new EquityError(404, 'This exit comparison is no longer in memory (the app restarted, or it finished over an hour ago) — run it again');
+    return j;
+  }
+
+  latestExitComparison(): EqExitJob | null {
+    return this.exitComparisons.latest();
+  }
+
+  cancelExitComparison(id: string): EqExitJob {
+    const j = this.exitComparisons.cancel(id);
+    if (!j) throw new EquityError(404, 'This exit comparison is no longer in memory');
     return j;
   }
 

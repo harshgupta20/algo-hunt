@@ -92,6 +92,18 @@ export async function startBackground(): Promise<void> {
   setTimeout(() => void equityTick(), 45_000).unref();
   setInterval(() => void equityTick(), 60_000).unref();
 
+  // Journal: each Google Sheet link read again every 15 minutes (the check runs every minute; Google only, not the database).
+  const journalTick = async () => {
+    try {
+      const { getContext } = await import('./api/context');
+      await getContext().journal.service.tick();
+    } catch (err) {
+      log.warn({ err: err instanceof Error ? err.message : String(err) }, 'journal sheet check failed');
+    }
+  };
+  setTimeout(() => void journalTick(), 50_000).unref();
+  setInterval(() => void journalTick(), 60_000).unref();
+
   let stopping = false;
   const stop = async () => {
     if (stopping) return;

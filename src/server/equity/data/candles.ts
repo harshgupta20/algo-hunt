@@ -92,6 +92,14 @@ export class CandleCache {
     return addDays(lastFinishedSession(this.now()), -(STORE_DAYS - 1));
   }
 
+  /** The last two daily closes kept of a stock (memory, else this computer's files) — no Kite call. */
+  lastCloses(token: number): { date: string; close: number; prevClose: number | null } | null {
+    const b = this.entries.get(token)?.bars ?? this.store?.read(token)?.bars;
+    if (!b?.length) return null;
+    const n = b.length;
+    return { date: b.date[n - 1]!, close: b.close[n - 1]!, prevClose: n > 1 ? b.close[n - 2]! : null };
+  }
+
   /** A stock's candles are ready without Kite: in memory or on this computer from `from`, compared with Kite after the last session finished. */
   ready(token: number, from = this.storeFrom()): boolean {
     const session = lastFinishedSession(this.now());

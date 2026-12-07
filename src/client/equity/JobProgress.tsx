@@ -10,7 +10,7 @@ import { E } from './help';
 
 export function JobProgress({ job, onCancel, cancelling }: { job: EqJob<unknown, unknown>; onCancel: () => void; cancelling: boolean }) {
   const pct = job.total ? (job.done / job.total) * 100 : 0;
-  const what = job.kind === 'BACKTEST' ? 'Simulating every day…' : job.kind === 'RETURNS' ? 'Measuring every move…' : 'Checking every stock…';
+  const what = job.kind === 'BACKTEST' ? 'Simulating every day…' : job.kind === 'EXITS' ? `Testing exits · ${job.done.toLocaleString('en-IN')} / ${job.total.toLocaleString('en-IN')}` : job.kind === 'RISE' ? `Finding every trigger · ${job.done.toLocaleString('en-IN')} / ${job.total.toLocaleString('en-IN')} stocks` : job.kind === 'RETURNS' ? 'Measuring every move…' : 'Checking every stock…';
   return (
     <div role="status" aria-live="polite" className="rounded-lg border border-accent/30 bg-accent/5 p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">

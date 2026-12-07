@@ -1,8 +1,8 @@
 import type { EqExchangeFilter, EqPreset } from '@/shared/equity';
-import { EQ_EXCHANGE_FILTERS, EQ_PRESETS, eqAlertInputSchema, eqBacktestRequestSchema, eqDefinitionSchema, eqReturnsRequestSchema, eqScreenRequestSchema, eqWatchlistInputSchema } from '@/shared/equity';
+import { EQ_EXCHANGE_FILTERS, EQ_PRESETS, eqAlertInputSchema, eqBacktestRequestSchema, eqDefinitionSchema, eqExitRequestSchema, eqReturnsRequestSchema, eqScreenRequestSchema, eqWatchlistInputSchema } from '@/shared/equity';
 import { EquityError } from '../../equity';
 import type { AppContext } from '../context';
-import type { Handler } from '../http';
+import { statusError, type Handler } from '../http';
 import { parse } from '../schemas';
 
 /** Service errors carry validation issues — return them alongside the message. */
@@ -11,7 +11,8 @@ function wrap(h: Handler): Handler {
     try {
       return await h(req);
     } catch (err) {
-      if (err instanceof EquityError) return Response.json({ error: err.message, issues: err.issues }, { status: err.status });
+      const e = statusError(err, 'EquityError');
+      if (e) return Response.json({ error: e.message, issues: e.issues }, { status: e.status });
       throw err;
     }
   };
@@ -65,6 +66,21 @@ export function equityController(ctx: AppContext) {
     latestBacktest: async () => svc().latestBacktest(),
     backtestJob: async (req) => svc().backtestJob(req.params.id!),
     cancelBacktest: async (req) => svc().cancelBacktest(req.params.id!),
+    startExitComparison: (req) => svc().startExitComparison(parse(eqExitRequestSchema, req.body)),
+    latestExitComparison: async () => svc().latestExitComparison(),
+    exitComparisonJob: async (req) => svc().exitComparisonJob(req.params.id!),
+    cancelExitComparison: async (req) => svc().cancelExitComparison(req.params.id!),
+    startRiseStudy: (req) => svc().startRiseStudy(parse(eqBacktestRequestSchema, req.body)),
+    latestRiseStudy: async () => svc().latestRiseStudy(),
+    riseStudyJob: async (req) => svc().riseStudyJob(req.params.id!),
+    cancelRiseStudy: async (req) => svc().cancelRiseStudy(req.params.id!),
+    candles: (req) => {
+      const symbol = req.query.get('symbol') ?? '';
+      const from = req.query.get('from') ?? '';
+      const to = req.query.get('to') ?? '';
+      if (!symbol || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new EquityError(400, 'symbol, from and to (yyyy-mm-dd) are required');
+      return svc().candleRows(symbol.toUpperCase(), from, to);
+    },
     backtestHistory: () => svc().backtestHistory(),
     backtestRecord: (req) => svc().backtestRecord(req.params.id!),
     removeBacktestRecord: async (req) => {

@@ -9,3 +9,5 @@ export * from './normalize';
 export * from './indices';
 export * from './returns';
 export * from './stocks';
+export * from './exits';
+export * from './rise';

@@ -1,6 +1,7 @@
 /** zod schemas for equity payloads (shape only — meaning is checked by validate.ts). */
 import { z } from 'zod';
-import type { EqAlertInput, EqBacktestRequest, EqGroup, EqNode, EqReturnsRequest, EqScreenRequest, EqStrategyDefinition } from './types';
+import type { EqAlertInput, EqBacktestRequest, EqExitKind, EqExitRequest, EqGroup, EqNode, EqReturnsRequest, EqScreenRequest, EqStrategyDefinition } from './types';
+import { EQ_EXIT_KINDS, EQ_EXIT_LIMITS, exitKindSpec, exitOptionProblem } from './exits';
 
 const timeframe = z.enum(['1d', '1w']);
 const priceField = z.enum(['open', 'high', 'low', 'close', 'volume']);
@@ -67,7 +68,7 @@ export const eqWatchlistInputSchema = z.object({
 
 const symbols = z.array(z.string().trim().min(1).max(40)).min(1).max(8000);
 
-const PRESET_VALUES = ['NIFTY50', 'NIFTYNEXT50', 'NIFTY100', 'MIDCAP150', 'SMALLCAP250', 'NIFTY500', 'FNO', 'ALL', 'IDX_FNO', 'IDX_BROAD', 'IDX_SECTOR', 'IDX_THEME', 'IDX_STRATEGY', 'IDX_OTHER', 'IDX_BSE', 'IDX_ALL'] as const;
+const PRESET_VALUES = ['NIFTY50', 'NIFTYNEXT50', 'NIFTY100', 'MIDCAP150', 'SMALLCAP250', 'NIFTY500', 'FNO', 'LIQ100', 'LIQ50', 'LIQ25', 'LIQ10', 'ALL', 'IDX_FNO', 'IDX_BROAD', 'IDX_SECTOR', 'IDX_THEME', 'IDX_STRATEGY', 'IDX_OTHER', 'IDX_BSE', 'IDX_ALL'] as const;
 
 /** How the stocks were chosen (the picker): a list (with the screener's exchange / market-cap filters), a watchlist, or picked. */
 const stockSourceSchema = z.union([
@@ -86,19 +87,36 @@ export const eqAlertInputSchema = z.object({
   enabled: z.boolean(),
 }) as z.ZodType<EqAlertInput>;
 
-export const eqBacktestRequestSchema = z
-  .object({
-    strategyId: z.string().min(1).optional(),
-    definition: eqDefinitionSchema.optional(),
-    symbols,
-    from: isoDate,
-    to: isoDate,
-    capital: z.number().min(1_000).max(1e11).nullable(),
-    maxPositions: z.number().int().min(1).max(5000).nullable(),
-    stocksLabel: z.string().trim().max(120).optional(),
-    source: stockSourceSchema.optional(),
-  })
-  .refine((r) => r.strategyId || r.definition, 'strategyId or definition is required') as z.ZodType<EqBacktestRequest>;
+const backtestRequest = z.object({
+  strategyId: z.string().min(1).optional(),
+  definition: eqDefinitionSchema.optional(),
+  symbols,
+  from: isoDate,
+  to: isoDate,
+  capital: z.number().min(1_000).max(1e11).nullable(),
+  maxPositions: z.number().int().min(1).max(5000).nullable(),
+  stocksLabel: z.string().trim().max(120).optional(),
+  source: stockSourceSchema.optional(),
+});
+
+export const eqBacktestRequestSchema = backtestRequest.refine((r) => r.strategyId || r.definition, 'strategyId or definition is required') as z.ZodType<EqBacktestRequest>;
+
+/** The exit options: known kinds, and every one switched on with numbers the engine takes (exitOptionProblem). */
+const exitKinds = EQ_EXIT_KINDS.map((k) => k.kind) as [EqExitKind, ...EqExitKind[]];
+export const eqExitOptionsSchema = z
+  .array(z.object({ id: z.string().min(1).max(40), kind: z.enum(exitKinds), on: z.boolean(), params: z.record(z.string(), z.number()) }))
+  .max(EQ_EXIT_LIMITS.maxOptions, `At most ${EQ_EXIT_LIMITS.maxOptions} exit options`)
+  .superRefine((list, ctx) => {
+    for (const [i, o] of list.entries()) {
+      const problem = o.on ? exitOptionProblem(o) : null;
+      if (problem) ctx.addIssue({ code: 'custom', path: [i, 'params'], message: `${exitKindSpec(o.kind).title('1d')} — ${problem}` });
+    }
+    if (list.filter((o) => o.on).length + 1 > EQ_EXIT_LIMITS.maxExits) ctx.addIssue({ code: 'custom', message: `At most ${EQ_EXIT_LIMITS.maxExits} exits in one comparison` });
+  });
+
+export const eqExitRequestSchema = backtestRequest
+  .extend({ exits: eqExitOptionsSchema.optional() })
+  .refine((r) => r.strategyId || r.definition, 'strategyId or definition is required') as z.ZodType<EqExitRequest>;
 
 export const eqScreenRequestSchema = z
   .object({ strategyId: z.string().min(1).optional(), definition: eqDefinitionSchema.optional(), symbols })

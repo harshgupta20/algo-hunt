@@ -20,6 +20,10 @@ export const HELP = {
       title: 'Market — eagle view',
       body: 'The whole Indian market on one page: indices, breadth, sectors, a map of every Nifty 500 stock, movers, F&O positioning, FII / DII money, the world, news and the results calendar.',
     },
+    journal: {
+      title: 'Journal — your own trades',
+      body: 'Every trade you take, in every account: holdings with today’s price, P&L, % return on each account’s capital, risk to the stop-loss, R and reward : risk, and which strategy and setup made (or lost) the money. Enter trades here or in your Google Form — the journal reads its sheet.',
+    },
     settings: { title: 'Settings', body: 'Zerodha Kite connection, theme and desktop notifications.' },
     collapse: { title: 'Collapse sidebar', body: 'Shrink the sidebar to icons for more room. Hover an icon to see where it goes; your choice is remembered in this browser.' },
     expand: { title: 'Expand sidebar', body: 'Show the sidebar with its labels again.' },

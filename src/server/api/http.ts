@@ -8,6 +8,15 @@ import { KiteNotConnectedError } from '../services/kite/kiteClient';
 
 const log = childLogger('api');
 
+/**
+ * A section's own "can't do that" error (EquityError, JournalError) with its HTTP status. Checked by name: the
+ * services can come from another copy of the server code (the background loop's), where `instanceof` fails.
+ */
+export function statusError(err: unknown, name: string): (Error & { status: number; issues?: unknown }) | null {
+  const e = err as { name?: unknown; status?: unknown } | null;
+  return err instanceof Error && e?.name === name && typeof e.status === 'number' && e.status >= 400 && e.status < 600 ? (err as Error & { status: number }) : null;
+}
+
 /** Error carrying an intended HTTP status. */
 export class HttpError extends Error {
   constructor(
@@ -120,7 +129,8 @@ export async function dispatch(router: Router, request: Request, segments: strin
         { status: 503 },
       );
     }
-    const status = err instanceof HttpError ? err.status : err instanceof KiteNotConnectedError ? 409 : 500;
+    const own = statusError(err, 'HttpError') ?? statusError(err, 'EquityError') ?? statusError(err, 'JournalError');
+    const status = own ? own.status : err instanceof KiteNotConnectedError ? 409 : 500;
     if (status >= 500) log.error({ err, path: url.pathname }, 'unhandled request error');
     return Response.json({ error: extractMessage(err) }, { status });
   }

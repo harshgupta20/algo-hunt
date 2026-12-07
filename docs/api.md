@@ -61,6 +61,7 @@ Every error body has the same shape:
 | `404` | Unknown route, or a resource id that doesn't exist (`"Strategy not found"`, `"Product NSE:XYZ not found — sync products"`) |
 | `405` | Route exists but not for this method |
 | `409` | Kite is not connected (`KiteNotConnectedError`) — product sync, previews, compare, anything needing live Kite data |
+| other 4xx | An Equity / Journal request that can't be done (`EquityError` / `JournalError` carry their status — e.g. `404` unknown stock, `409` a Journal sheet row changed in the app); matched by the error's name, since the services may come from the background loop's copy of the server code |
 | `503` | Database tables missing (Postgres `42P01`): `"Database tables are missing — run npm run db:migrate…"`; or `APP_PASSWORD` not configured |
 | `500` | Anything unexpected (logged as `unhandled request error`) |
 
@@ -175,7 +176,7 @@ Independent of V2. Shapes: `src/shared/equity/types.ts`. Details: [equity.md](eq
 
 | Method | Path | Body / query | Response |
 | --- | --- | --- | --- |
-| GET | `/api/equity/stocks` | `search`, `preset` (`NIFTY50` \| `NIFTYNEXT50` \| `NIFTY100` \| `MIDCAP150` \| `SMALLCAP250` \| `NIFTY500` \| `FNO` \| `ALL`), `symbols` (comma list), `limit` (≤ 10000, default 200), `exchange` (`NSE` default \| `BSE` \| `BOTH`) | `{ total, stocks: EqStock[] }` (with `exchange`, `twin`, `mcapCr`) |
+| GET | `/api/equity/stocks` | `search`, `preset` (`NIFTY50` \| `NIFTYNEXT50` \| `NIFTY100` \| `MIDCAP150` \| `SMALLCAP250` \| `NIFTY500` \| `FNO` \| `LIQ100` \| `LIQ50` \| `LIQ25` \| `LIQ10` \| `ALL`), `symbols` (comma list), `limit` (≤ 10000, default 200), `exchange` (`NSE` default \| `BSE` \| `BOTH`) | `{ total, stocks: EqStock[] }` (with `exchange`, `twin`, `mcapCr`, `turnoverCr`) |
 | GET | `/api/equity/presets` | `exchange` | `EqPresetInfo[]` (count per list on that exchange; `note` when NSE's lists can't be read) |
 | GET | `/api/equity/templates` | — | `EqTemplate[]` |
 | GET / POST | `/api/equity/strategies` | POST: `EqStrategyDefinition` | `EqStrategy[]` / `201 EqStrategy` (`400` with `issues` when invalid) |
@@ -187,6 +188,13 @@ Independent of V2. Shapes: `src/shared/equity/types.ts`. Details: [equity.md](eq
 | POST | `/api/equity/backtests` | `EqBacktestRequest` (`strategyId` or `definition`, `symbols`, `from`, `to`, `capital` \| null, `maxPositions` \| null, optional `stocksLabel` and `source` for the history) | `EqBacktestJob` — `409` without a Kite login; when it finishes it's saved to the history |
 | GET | `/api/equity/backtests/latest` | — | the latest job (finished within the hour) or `null` |
 | GET / DELETE | `/api/equity/backtests/:id` | — | `EqBacktestJob` (DELETE cancels) — `404` once it's gone from memory |
+| POST | `/api/equity/exit-comparisons` | `EqExitRequest` = a backtest request + optional `exits: EqExitOption[]` (`{ id, kind, on, params }` — kinds and number ranges in `EQ_EXIT_KINDS`; only the ones `on` run; absent = `defaultExitOptions()`; `400` with the reason for numbers outside the range or more than 60 on) | `EqExitJob` — the strategy once per exit that is on (and its own) with and without its target; result `EqExitResult` (`rows: EqExitRow[]`). Memory only, not in the history |
+| GET | `/api/equity/exit-comparisons/latest` | — | the latest comparison (finished within the hour) or `null` |
+| GET / DELETE | `/api/equity/exit-comparisons/:id` | — | `EqExitJob` (DELETE cancels) |
+| POST | `/api/equity/rise-studies` | `EqBacktestRequest` (capital / max stocks ignored — every trigger counts) | `EqRiseJob` — how far it rises after the trigger: every close where the entry rules turned true on the stocks in the period (overlapping ones too), the buy at the next open, the highest high / lowest low / last close within 1W · 2W · 1M · 3M · 6M (5 · 10 · 21 · 63 · 126 trading days) and the trade until the strategy's own exit (the backtest's simulator); result `EqRiseResult` (`triggers: EqRiseTrigger[]`; `riseSummary()` sums them up). Memory only |
+| GET | `/api/equity/rise-studies/latest` · `/api/equity/rise-studies/:id` | — | `EqRiseJob` (latest: or `null`) |
+| DELETE | `/api/equity/rise-studies/:id` | — | `EqRiseJob` cancelled |
+| GET | `/api/equity/candles?symbol=&from=&to=` | — | `EqCandleRow[]` — one stock's daily candles for a chart (memory / this computer's store / Kite) |
 | GET | `/api/equity/backtest-history` | — | `EqBacktestRun[]` — every finished backtest, newest first (the lines: when, strategy name / version, stocks, period, money, figures) |
 | GET / DELETE | `/api/equity/backtest-history/:id` | — | `EqBacktestRecord { run, request, result }` (`result` null when it was too large to keep) / `204` — `404` when it isn't in the history |
 | POST | `/api/equity/screens` | `EqScreenRequest` (`strategyId` or `definition`, `symbols`) | `EqScreenJob` |
@@ -202,3 +210,21 @@ Independent of V2. Shapes: `src/shared/equity/types.ts`. Details: [equity.md](eq
 | GET | `/api/equity/alerts/channels` | — | `EqNotifyStatus` (Telegram / email set up in Futures & Options → Settings) |
 | POST | `/api/equity/alerts/test` | — | `EqDelivery[]` — a test message to every set-up channel |
 | GET | `/api/equity/paper` | — | `EqPaperBook` — every alert's paper trades (pending / open / closed) and totals |
+
+### 4.7 Journal — your own trades
+
+Independent of Equity and F&O (it borrows the Equity stock list and the Kite session for prices). Shapes:
+`src/shared/journal/types.ts`. Details: [journal.md](journal.md). Errors: `{ error }`. The figures (trades, P&L, R,
+breakdowns) are worked out on the page from the rows (`src/shared/journal/analyze.ts`).
+
+| Method | Path | Body / query | Response |
+| --- | --- | --- | --- |
+| GET | `/api/journal` | — | `JrState` — `{ settings, orders, sources }` (`sources`: each sheet link's last read — rows, changes, skipped rows, columns found; memory only) |
+| PUT | `/api/journal/settings` | `JrSettings` | `JrState`. `stockNames` (`[{ text, symbol }]`, one per way of writing it — the last given wins) is the trader's own stock names; when they change, the saved sheet links are read again before the answer. A renamed account / strategy / setup / dropdown keeps its old name in `aliases`; a removed sheet link deletes its `SHEET` rows; `400` for a link that isn't `https://docs.google.com/spreadsheets/…` |
+| POST | `/api/journal/orders` | `JrOrderInput` | `201` + `JrOrder` (`source: APP`). The stock must be an NSE / BSE stock (symbol or company name; stored as the symbol) — else `400` |
+| PUT | `/api/journal/orders/:id` | `JrOrderInput` | `JrOrder`. `409` for a sheet row (change it in the sheet); `404` unknown id |
+| POST | `/api/journal/orders/edit` | `{ ids: string[], account?: string, strategy?: string \| null }` (at least one) | `JrOrder[]`. Changes the account / strategy of these rows (a trade's rows together). An `APP` row is changed directly. A `SHEET` row gets the change laid over the sheet's value (`edited`, with the sheet's in `sheet`), and later sheet reads keep it. Setting it back to the sheet's value removes the change. `404` when an id is gone |
+| DELETE | `/api/journal/orders/:id` | — | `204`. `409` for a sheet row |
+| POST | `/api/journal/sources/preview` | `{ url }` | `JrSheetPreview` — reads the sheet without saving (columns found, last 20 orders, skipped rows). `400` not a Google Sheet link; `403` Google asked to sign in (not published / shared); `404` no such sheet |
+| POST | `/api/journal/sources/:id/sync` | — | `JrSourceStatus` — reads a saved link now and mirrors it (rows added / changed / removed). A sheet without the needed columns changes nothing (`error` set). `guesses`: the stock names it had to guess (`symbol` = the guess, `others` = the next likely) or couldn't find (`symbol: null`), with their sheet rows — `JrSheetPreview` has them too |
+| GET | `/api/journal/quotes` | `symbols` (comma list, ≤ 1000) | `JrQuote[]` — Kite's last price + previous close while logged in (kept 30 s), else the last stored daily close (`from: CLOSE`, `at` = its date), else `from: NONE` |

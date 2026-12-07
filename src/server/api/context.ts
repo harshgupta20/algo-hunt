@@ -13,6 +13,7 @@ import { UpstoxAuthService } from '../services/upstox/upstoxAuth';
 import { createV2Module, type V2Module } from '../v2';
 import { createEquityModule, type EquityModule } from '../equity';
 import { createAiModule, type AiModule } from '../ai';
+import { createJournalModule, type JournalModule } from '../journal';
 import { getLists } from '../market/lists';
 
 export interface AppContext {
@@ -29,6 +30,8 @@ export interface AppContext {
   equity: EquityModule;
   /** The trading AI assistant (Groq): works through the Equity service's tools. */
   ai: AiModule;
+  /** The trading journal: the trader's own trades across accounts (app + Google Form sheet). */
+  journal: JournalModule;
 }
 
 function build(): AppContext {
@@ -48,7 +51,14 @@ function build(): AppContext {
     notifier: { status: () => v2.service.channelStatus(), send: (m, wanted) => v2.service.deliverMessage(m, wanted) },
   });
   const ai = createAiModule({ equity: equity.service });
-  return { store, kiteAuth, upstoxAuth, historical, v2, equity, ai };
+  // The journal borrows the Equity stock list (names, sectors, stored closes) and Kite for live prices.
+  const journal = createJournalModule({
+    findStocks: (texts) => equity.service.findStocks(texts),
+    stockList: () => equity.service.stockRefs(),
+    storedCloses: (tokens) => equity.service.storedCloses(tokens),
+    kite: (fn) => kiteAuth.call(fn),
+  });
+  return { store, kiteAuth, upstoxAuth, historical, v2, equity, ai, journal };
 }
 
 /** New on every evaluation of this module — i.e. after a dev hot reload of any service it wires. */

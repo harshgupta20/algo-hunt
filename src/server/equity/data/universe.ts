@@ -9,8 +9,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { EqExchangeFilter, EqPreset, EqPresetInfo, EqStock } from '@/shared/equity';
-import { EQ_INDEX_GROUP_LABEL, EQ_INDEX_PRESET, EQ_INDEX_SKIP, EQ_INDICES, EQ_PRESETS, bseIndexKey, bseStockKey, inExchange, indexAliases, plainSymbol } from '@/shared/equity';
+import { EQ_INDEX_GROUP_LABEL, EQ_INDEX_PRESET, EQ_INDEX_SKIP, EQ_INDICES, EQ_LIQUID_TIERS, EQ_PRESETS, bseIndexKey, bseStockKey, inExchange, indexAliases, plainSymbol } from '@/shared/equity';
 import { childLogger } from '../../utils/logger';
+import type { LiquidityMap } from './liquidity';
 import type { MarketCaps } from './marketCap';
 
 const log = childLogger('equity');
@@ -44,6 +45,8 @@ export interface UniverseDeps {
   fno: () => Promise<string[]>;
   /** NSE's and AMFI's market-cap lists (none = no market caps, BSE listings matched by symbol only). */
   caps?: () => Promise<MarketCaps | undefined>;
+  /** Each NSE stock's typical traded value (liquidity.ts — the liquid lists); none = no liquid lists. */
+  liquidity?: (stocks: Array<{ symbol: string; token: number }>) => Promise<LiquidityMap | undefined>;
   file?: string;
   now?: () => number;
 }
@@ -188,6 +191,7 @@ export class Universe {
     ]);
     const listed = new Map((lists ?? []).map((l) => [l.symbol, l]));
     const fnoSet = new Set(fno);
+    const liquid = this.deps.liquidity ? await this.deps.liquidity(snap.stocks).catch(() => undefined) : undefined;
     const indices = (snap.indices ?? []).map((ix): EqStock => {
       const info = EQ_INDICES[ix.symbol];
       const group = info?.group ?? (ix.symbol.startsWith('BSE:') ? 'BSE' : 'OTHER');
@@ -217,8 +221,10 @@ export class Universe {
         for (const [p, groups] of Object.entries(PRESET_GROUP)) if (groups!.some((g) => l.groups.includes(g))) presets.push(p as EqPreset);
       }
       if (fnoSet.has(s.symbol)) presets.push('FNO');
+      const turnoverCr = liquid?.cr.get(s.symbol) ?? null;
+      if (turnoverCr !== null) for (const t of EQ_LIQUID_TIERS) if (turnoverCr >= t.minCr) presets.push(t.preset);
       const twin = nseTwin.get(s.symbol);
-      return { symbol: s.symbol, name: s.name, token: s.token, sector: l?.sector ?? null, presets, exchange: 'NSE', ...(twin ? { twin: bseStockKey(twin) } : {}), ...nseCap(s.symbol) };
+      return { symbol: s.symbol, name: s.name, token: s.token, sector: l?.sector ?? null, presets, exchange: 'NSE', ...(twin ? { twin: bseStockKey(twin) } : {}), ...nseCap(s.symbol), ...(liquid ? { turnoverCr } : {}) };
     });
     const nse = new Map(stocks.map((s) => [s.symbol, s]));
     const indexKeys = new Set(indices.map((ix) => ix.symbol));
@@ -237,10 +243,21 @@ export class Universe {
   async presets(exchange: EqExchangeFilter = 'NSE'): Promise<EqPresetInfo[]> {
     const [all, lists] = await Promise.all([this.all(), this.deps.lists().catch(() => undefined)]);
     const stocks = all.filter((s) => inExchange(s, exchange));
+    // How many NSE stocks the liquid lists could measure (they need candles stored on this computer).
+    const nse = all.filter((s) => s.exchange === 'NSE');
+    const measured = nse.filter((s) => s.turnoverCr !== null && s.turnoverCr !== undefined).length;
+    const liquidNote = !this.deps.liquidity
+      ? undefined
+      : !measured
+        ? 'No candles stored on this computer yet, so liquidity can’t be measured — the app stores them after each close while Kite is logged in (the first fill takes about 2½ hours).'
+        : measured < nse.length * 0.6
+          ? `Measured on the ${measured.toLocaleString('en-IN')} of ${nse.length.toLocaleString('en-IN')} NSE stocks stored on this computer so far — the app stores the rest after each close.`
+          : undefined;
     return EQ_PRESETS.map(({ value, label, of }) => {
       const count = stocks.filter((s) => s.presets.includes(value)).length;
-      const fromNse = of === 'STOCKS' && value !== 'ALL' && value !== 'FNO';
-      const note = fromNse && !lists ? 'NSE’s index lists couldn’t be read right now — try again later' : of === 'INDICES' && !count ? 'Kite’s index list isn’t loaded yet — log in to Kite and try again' : undefined;
+      const liquidList = value.startsWith('LIQ');
+      const fromNse = of === 'STOCKS' && value !== 'ALL' && value !== 'FNO' && !liquidList;
+      const note = liquidList ? liquidNote : fromNse && !lists ? 'NSE’s index lists couldn’t be read right now — try again later' : of === 'INDICES' && !count ? 'Kite’s index list isn’t loaded yet — log in to Kite and try again' : undefined;
       return { preset: value, label, of, count, ...(note ? { note } : {}) };
     });
   }

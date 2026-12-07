@@ -86,7 +86,7 @@ export function engineFigures(cases: VerifyCase[]) {
     return {
       id: c.id,
       capital: c.capital,
-      figures: { finalEquity: r.finalEquity, netPnl: r.netPnl, returnPct: r.returnPct, cagrPct: r.cagrPct, maxDrawdownPct: r.maxDrawdownPct, maxDrawdown: r.maxDrawdown, stats: r.stats, monthly: r.monthly, yearly: r.yearly, perSymbol: r.perSymbol },
+      figures: { finalEquity: r.finalEquity, netPnl: r.netPnl, returnPct: r.returnPct, cagrPct: r.cagrPct, maxDrawdownPct: r.maxDrawdownPct, maxDrawdown: r.maxDrawdown, invested: r.invested ?? null, stats: r.stats, monthly: r.monthly, yearly: r.yearly, perSymbol: r.perSymbol },
       curve: sim.curve,
       trades: sim.trades.map((t) => ({
         symbol: t.symbol,
@@ -101,6 +101,8 @@ export function engineFigures(cases: VerifyCase[]) {
         charges: t.charges,
         adds: t.adds,
         invested: t.invested,
+        // every buy (first + adds): its day and cost — the money in trades is rebuilt from these
+        buys: t.fills.filter((f) => f.side === 'BUY').map((f) => [f.date, f.quantity * f.price]),
       })),
     };
   });

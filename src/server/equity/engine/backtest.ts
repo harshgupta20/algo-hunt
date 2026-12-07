@@ -2,11 +2,11 @@
  * Backtest from candles already fetched: prepare each stock (weekly candles, checks, conditions), simulate
  * the portfolio, then the figures, the NIFTY 50 comparison and each stock's data notes. Pure — no I/O.
  */
-import type { EqBacktestRequest, EqBacktestResult, EqCurvePoint, EqOperand, EqOrderRules, EqStrategyDefinition, EqSymbolResult } from '@/shared/equity';
-import { EQ_ORDER_RULES, EQ_TIMEFRAME, leavesOf } from '@/shared/equity';
+import type { EqBacktestRequest, EqBacktestResult, EqCurvePoint, EqInvested, EqOperand, EqOrderRules, EqStrategyDefinition, EqSymbolResult } from '@/shared/equity';
+import { EQ_ORDER_RULES, EQ_TIMEFRAME, fmtNum, leavesOf } from '@/shared/equity';
 import type { Bars } from './bars';
 import { Evaluator, UNKNOWN, buildTimeline, stockSeries } from './evaluate';
-import { simulate, type SimStock } from './simulate';
+import { simulate, type SimOutput, type SimStock } from './simulate';
 import { KITE_STOCK_GAPS } from './kiteGaps';
 import { cagr, drawdowns, periodReturns, thin, tradeStats } from './stats';
 
@@ -21,6 +21,7 @@ export interface StockCandles {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const MAX_CURVE_POINTS = 1500;
+const inr0 = (n: number) => `₹${fmtNum(n, 0)}`;
 
 /** Conditions evaluated over the stock's whole history, ready for the simulation. */
 export function prepareStock(def: EqStrategyDefinition, symbol: string, name: string, daily: Bars, endDate: string, index = false): { stock: SimStock; evaluator: Evaluator } {
@@ -160,6 +161,52 @@ function benchmarkCurve(bench: Bars | null, dates: string[], start: number): num
   return out;
 }
 
+/** The figures of one simulated backtest — shared by the backtest and the exit comparison (exits.ts). */
+export function backtestFigures(req: Pick<EqBacktestRequest, 'from' | 'to' | 'capital'>, sim: SimOutput, bench: Bars | null) {
+  // The money in trades: with no starting capital, every % is measured on the most that was in trades at once — the
+  // money you'd have needed (₹1 lakh a buy, 8 stocks held together at the busiest → ₹8 lakh), as if the account
+  // started with it.
+  let invested: EqInvested | null = null;
+  let investedSum = 0;
+  for (const p of sim.curve) {
+    investedSum += p.invested;
+    if (p.invested > (invested?.most ?? 0)) invested = { most: p.invested, mostDate: p.date, mostStocks: p.holding, average: 0 };
+  }
+  if (invested) invested.average = round2(investedSum / sim.curve.length);
+  const base = req.capital ?? invested?.most ?? null;
+  const shift = req.capital === null && base !== null ? base : 0; // the simulation's no-limit account is P&L only
+  const values = sim.curve.map((p) => round2(p.equity + shift));
+  const dd = drawdowns(values, base ?? 0);
+  const benchValues = base !== null ? benchmarkCurve(bench, sim.curve.map((p) => p.date), base) : null;
+  const curve: EqCurvePoint[] = sim.curve.map((p, i) => ({ date: p.date, equity: values[i]!, drawdownPct: base !== null ? dd.pct[i]! : 0, ...(benchValues ? { benchmark: benchValues[i]! } : {}), invested: p.invested, holding: p.holding }));
+  const final = values.at(-1) ?? base ?? 0;
+  const netPnl = round2(base !== null ? final - base : final);
+  const first = sim.curve[0]?.date ?? req.from;
+  const last = sim.curve.at(-1)?.date ?? req.to;
+
+  let benchmark: EqBacktestResult['benchmark'] = null;
+  if (bench && bench.length && sim.curve.length) {
+    const b = benchValues ?? benchmarkCurve(bench, sim.curve.map((p) => p.date), 100_000);
+    if (b) {
+      const s = base ?? 100_000;
+      benchmark = { name: 'NIFTY 50', returnPct: round2((b.at(-1)! / s - 1) * 100), cagrPct: cagr(s, b.at(-1)!, first, last), maxDrawdownPct: drawdowns(b, s).maxPct };
+    }
+  }
+  return {
+    invested,
+    curve,
+    final,
+    netPnl,
+    returnPct: base !== null ? round2((netPnl / base) * 100) : null,
+    cagrPct: base !== null ? cagr(base, final, first, last) : null,
+    maxDrawdownPct: base !== null ? dd.maxPct : null,
+    maxDrawdown: dd.maxAmount,
+    benchmark,
+    monthly: base !== null ? periodReturns(curve, base, 7).map((m) => ({ month: m.key, returnPct: m.returnPct })) : [],
+    yearly: base !== null ? periodReturns(curve, base, 4).map((m) => ({ year: m.key, returnPct: m.returnPct })) : [],
+  };
+}
+
 /** `rules` is EQ_ORDER_RULES for every real backtest; tests pass simpler ones (fills at the close, no costs). */
 export function runBacktest(def: EqStrategyDefinition, req: EqBacktestRequest, candles: StockCandles[], bench: Bars | null, endDate: string, rules: EqOrderRules = EQ_ORDER_RULES): Omit<EqBacktestResult, 'requests'> {
   const errors = new Map<string, string[]>();
@@ -178,24 +225,7 @@ export function runBacktest(def: EqStrategyDefinition, req: EqBacktestRequest, c
   // The market's calendar (every stock's days and NIFTY 50's) decides when a next-open order lapses.
   // Kite's stock histories lack some days the market traded (KITE_STOCK_GAPS) — those don't make an order lapse.
   const sim = simulate(def, stocks, { from: req.from, to: req.to, capital: req.capital, maxPositions: req.maxPositions, rules, gapDays: KITE_STOCK_GAPS, ...(bench ? { marketDates: bench.date } : {}) });
-  const start = req.capital ?? 0;
-  const values = sim.curve.map((p) => p.equity);
-  const dd = drawdowns(values, start);
-  const benchValues = req.capital !== null ? benchmarkCurve(bench, sim.curve.map((p) => p.date), req.capital) : null;
-  const curve: EqCurvePoint[] = sim.curve.map((p, i) => ({ date: p.date, equity: p.equity, drawdownPct: req.capital !== null ? dd.pct[i]! : 0, ...(benchValues ? { benchmark: benchValues[i]! } : {}) }));
-  const final = values.at(-1) ?? start;
-  const netPnl = round2(req.capital !== null ? final - req.capital : final);
-  const first = sim.curve[0]?.date ?? req.from;
-  const last = sim.curve.at(-1)?.date ?? req.to;
-
-  let benchmark: EqBacktestResult['benchmark'] = null;
-  if (bench && bench.length && sim.curve.length) {
-    const b = benchValues ?? benchmarkCurve(bench, sim.curve.map((p) => p.date), 100_000);
-    if (b) {
-      const s = req.capital ?? 100_000;
-      benchmark = { name: 'NIFTY 50', returnPct: round2((b.at(-1)! / s - 1) * 100), cagrPct: cagr(s, b.at(-1)!, first, last), maxDrawdownPct: drawdowns(b, s).maxPct };
-    }
-  }
+  const { invested, curve, final, netPnl, returnPct, cagrPct, maxDrawdownPct, maxDrawdown, benchmark, monthly, yearly } = backtestFigures(req, sim, bench);
 
   // Orders large against the day's traded volume: the backtest fills them at the open / stop price (+0.1 %), but a
   // real order that size would move the price more — said per stock, results unchanged.
@@ -248,6 +278,9 @@ export function runBacktest(def: EqStrategyDefinition, req: EqBacktestRequest, c
     ...(rules.slippagePct ? [`${rules.slippagePct}% slippage on every market order (not on targets).`] : []),
     ...(def.pyramid.enabled ? [`Pyramiding: one more lot when ${def.pyramid.maType}(${def.pyramid.maPeriod}) reaches the last buy price with the close at or above it; the stop for all lots moves to that MA value once the lot is bought.`] : []),
     'Positions still open at the end are valued at the last close (reason END).',
+    ...(req.capital === null && invested
+      ? [`No starting capital, so every signal is taken. Return, CAGR, drawdown and the monthly returns are on ${inr0(invested.most)} — the most money in trades at once (${invested.mostStocks} stock${invested.mostStocks === 1 ? '' : 's'} on ${invested.mostDate}) — as if the account started with it; NIFTY 50 is bought with the same money.`]
+      : []),
     'The test starts with no position on its first day. TradingView’s strategy tester runs from the chart’s first candle, so its list can also show a position bought before your start date (and sold after it) — compare from the first trade both lists have.',
     ...(bench ? ['NIFTY 50 comparison: the price index bought with the same money at the first day’s close — index dividends (≈1–1.5 % a year) aren’t included.'] : []),
     ...(anyIndex
@@ -267,15 +300,16 @@ export function runBacktest(def: EqStrategyDefinition, req: EqBacktestRequest, c
     capital: req.capital,
     finalEquity: req.capital !== null ? round2(final) : null,
     netPnl,
-    returnPct: req.capital !== null ? round2((netPnl / req.capital) * 100) : null,
-    cagrPct: req.capital !== null ? cagr(req.capital, final, first, last) : null,
-    maxDrawdownPct: req.capital !== null ? dd.maxPct : null,
-    maxDrawdown: dd.maxAmount,
+    returnPct,
+    cagrPct,
+    maxDrawdownPct,
+    maxDrawdown,
+    invested,
     stats: tradeStats(sim.trades, sim.exposedDays, sim.days),
     benchmark,
     curve: thin(curve, MAX_CURVE_POINTS),
-    monthly: req.capital !== null ? periodReturns(sim.curve, req.capital, 7).map((m) => ({ month: m.key, returnPct: m.returnPct })) : [],
-    yearly: req.capital !== null ? periodReturns(sim.curve, req.capital, 4).map((m) => ({ year: m.key, returnPct: m.returnPct })) : [],
+    monthly,
+    yearly,
     perSymbol: perSymbol.sort((a, b) => b.netPnl - a.netPnl),
     trades: [...sim.trades].sort((a, b) => b.entryDate.localeCompare(a.entryDate) || a.symbol.localeCompare(b.symbol)),
     openAtEnd: sim.openAtEnd,

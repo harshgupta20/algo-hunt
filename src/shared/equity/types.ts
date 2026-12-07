@@ -147,8 +147,8 @@ export interface EqWatchlist {
 }
 
 /**
- * Ready-made lists. Stock lists come from NSE's published constituents (F&O = stocks with futures); IDX_* are the
- * indices themselves (indices.ts), by group.
+ * Ready-made lists. Stock lists come from NSE's published constituents (F&O = stocks with futures); LIQ* = liquid
+ * stocks, by how much trades in them a day (EQ_LIQUID_TIERS); IDX_* are the indices themselves (indices.ts), by group.
  */
 export type EqPreset =
   | 'NIFTY50'
@@ -158,6 +158,10 @@ export type EqPreset =
   | 'SMALLCAP250'
   | 'NIFTY500'
   | 'FNO'
+  | 'LIQ100'
+  | 'LIQ50'
+  | 'LIQ25'
+  | 'LIQ10'
   | 'ALL'
   | 'IDX_FNO'
   | 'IDX_BROAD'
@@ -192,6 +196,8 @@ export interface EqStock {
   mcapCr?: number | null;
   /** Where the market cap comes from: NSE's daily list (shares × close) or AMFI's half-year average (BSE-only companies). */
   mcapFrom?: 'NSE' | 'AMFI';
+  /** Traded value on a typical day, ₹ crore: the median of close × volume over the last 63 sessions (null = no candles stored yet). */
+  turnoverCr?: number | null;
 }
 
 export interface EqPresetInfo {
@@ -355,11 +361,28 @@ export interface EqStats {
 
 export interface EqCurvePoint {
   date: string;
-  /** Account value (capital + P&L, holdings at the close); with no capital limit: P&L so far. */
+  /** Account value (capital + P&L, holdings at the close). With no capital limit: the most invested + P&L so far
+   *  (results kept before 2026-12-06: P&L so far). */
   equity: number;
   drawdownPct: number;
   /** NIFTY 50 bought with the same money on the first day. */
   benchmark?: number;
+  /** Money in trades that day (what the open positions' buys cost) and how many stocks (absent in older results). */
+  invested?: number;
+  holding?: number;
+}
+
+/**
+ * The money in trades over a backtest: the most at once (₹1 lakh a buy with 8 stocks held together = ₹8 lakh) and the
+ * average over every trading day of the period. With no starting capital, Return, CAGR, drawdown and the monthly
+ * returns are measured on `most` — the money you'd have needed to take every trade.
+ */
+export interface EqInvested {
+  most: number;
+  /** The first day it was that much, and the stocks held then. */
+  mostDate: string;
+  mostStocks: number;
+  average: number;
 }
 
 export interface EqSymbolResult {
@@ -385,10 +408,13 @@ export interface EqBacktestResult {
   capital: number | null;
   finalEquity: number | null;
   netPnl: number;
+  /** On the starting capital — or, with no capital limit, on the most money in trades at once (`invested.most`). */
   returnPct: number | null;
   cagrPct: number | null;
   maxDrawdownPct: number | null;
   maxDrawdown: number;
+  /** null when nothing was bought; absent in results kept before 2026-12-06. */
+  invested?: EqInvested | null;
   stats: EqStats;
   benchmark: { name: string; returnPct: number; cagrPct: number | null; maxDrawdownPct: number } | null;
   curve: EqCurvePoint[];
@@ -405,6 +431,212 @@ export interface EqBacktestResult {
   notes: string[];
   /** Its entry in the backtest history (absent when it wasn't kept). */
   historyId?: string;
+}
+
+// ---- exit comparison ---------------------------------------------------------------------------------------
+
+/** Families of exits compared (shared/equity/exits.ts). */
+export type EqExitGroup = 'YOURS' | 'NONE' | 'TRAIL' | 'MA' | 'RSI' | 'MOMENTUM' | 'TREND' | 'TIME';
+
+/** The exits the trader can switch on to compare (EQ_EXIT_KINDS: their numbers, ranges and words). */
+export type EqExitKind =
+  | 'NONE'
+  | 'TRAIL'
+  | 'SMA'
+  | 'EMA'
+  | 'SMA_CROSS'
+  | 'EMA_CROSS'
+  | 'SMA_W'
+  | 'RSI'
+  | 'RSI_W'
+  | 'RSI_M'
+  | 'RSI_MA'
+  | 'MACD'
+  | 'MACD_ZERO'
+  | 'ROC'
+  | 'DMI'
+  | 'ADX'
+  | 'SUPERTREND'
+  | 'SUPERTREND_W'
+  | 'LOW'
+  | 'BB_LOWER'
+  | 'TIME';
+
+/**
+ * One exit option above the Backtest button: switched on or off, with the trader's own numbers (e.g. SMA
+ * `{ period: 50 }`, RSI `{ period: 14, level: 60 }`). The same kind can be there more than once (other numbers).
+ */
+export interface EqExitOption {
+  id: string;
+  kind: EqExitKind;
+  on: boolean;
+  params: Record<string, number>;
+}
+
+/** A backtest request plus the exits to compare (absent = `defaultExitOptions()`); only the ones on are run. */
+export interface EqExitRequest extends EqBacktestRequest {
+  exits?: EqExitOption[];
+}
+
+/** One way of closing a trade: replaces the strategy's trailing stop and exit conditions (the rest stays). */
+export interface EqExitVariant {
+  key: string;
+  group: EqExitGroup;
+  label: string;
+  trailingStopPct: number | null;
+  when: EqGroup | null;
+  /** The holding limit in candles (a time exit; otherwise the strategy's own). */
+  maxBars: number | null;
+}
+
+/** The strategy run with one exit (with or without its target) — the headline figures of that backtest. */
+export interface EqExitRow {
+  key: string;
+  group: EqExitGroup;
+  label: string;
+  /** Run with the strategy's target (false: no target — winners run until the exit or the stop). */
+  target: boolean;
+  /** The exit as run — "Use this exit" puts it in the strategy. */
+  exit: EqStrategyDefinition['exit'];
+  returnPct: number | null;
+  cagrPct: number | null;
+  maxDrawdownPct: number | null;
+  netPnl: number;
+  /** The most money in trades at once (what the % are on when there's no starting capital). */
+  investedMost: number | null;
+  trades: number;
+  winRate: number;
+  profitFactor: number | null;
+  /** Average net return of a trade (%). */
+  avgTradePct: number | null;
+  avgWinPct: number | null;
+  avgLossPct: number | null;
+  avgHoldingDays: number;
+  /** How the trades closed: count by reason (END = still held at the end). */
+  closedBy: Partial<Record<EqExitReason, number>>;
+  yearly: Array<{ year: string; returnPct: number }>;
+}
+
+export interface EqExitResult {
+  strategyName: string;
+  /** The strategy compared (its own exit). */
+  definition: EqStrategyDefinition;
+  from: string;
+  to: string;
+  symbols: number;
+  capital: number | null;
+  maxPositions: number | null;
+  /** The exit options that were on. */
+  exits: EqExitOption[];
+  /** Every exit × with / without the target (only without when the strategy has none). */
+  rows: EqExitRow[];
+  benchmark: EqBacktestResult['benchmark'];
+  requests: number;
+  /** Seconds the comparison took after the candles were in. */
+  seconds: number;
+  notes: string[];
+}
+
+export type EqExitJob = EqJob<EqExitRequest, EqExitResult>;
+
+// ---- how far it rises after the trigger -------------------------------------------------------------------
+
+/** A fixed stretch after the buy, in trading days (1W = 5 … 6M = 126). */
+export interface EqRiseWindow {
+  key: string;
+  label: string;
+  days: number;
+}
+
+/** What the price did over one window after the buy — whatever the strategy's exits say. */
+export interface EqRiseMove {
+  /** Highest high in the window vs the buy price (%). */
+  risePct: number;
+  /** Trading day of that high (1 = the buy day). */
+  peakDay: number;
+  /** Lowest low in the window vs the buy price (%). */
+  fallPct: number;
+  /** The window's last close vs the buy price (%). */
+  endPct: number;
+}
+
+/** The trigger as one trade by the strategy's own exits (target, stop-loss, trailing, exit conditions, time). */
+export interface EqRiseTrade {
+  exitDate: string;
+  exitPrice: number;
+  /** END: still held when the data ends (the result is at the last close). */
+  exitReason: EqExitReason;
+  /** Highest high from the buy day to the sell day vs the first buy price (%), its date and trading day (1 = the buy day). */
+  peakPct: number;
+  peakDate: string;
+  peakDay: number;
+  /** Lowest low while held vs the first buy price (%). */
+  fallPct: number;
+  /** The trade's result (%, on the money put in — the backtest's figure). */
+  resultPct: number;
+  holdingDays: number;
+}
+
+/** One time the entry rules turned true on a stock. */
+export interface EqRiseTrigger {
+  symbol: string;
+  name: string;
+  /** The close where the entry rules turned true. */
+  signalDate: string;
+  /** The buy: the next trading day's open (null: no candle after the signal yet). */
+  entryDate: string | null;
+  entryPrice: number | null;
+  /** Per EqRiseResult.windows (null: not that many candles after the buy yet). */
+  moves: Array<EqRiseMove | null>;
+  /** Null: not bought (e.g. locked at the upper circuit, or no candle after the signal yet). */
+  trade: EqRiseTrade | null;
+  /** The stock was still held from an earlier trigger — a backtest wouldn't buy it again (measured anyway). */
+  overlap: boolean;
+}
+
+/** One line of the summary: a window (or "until your exit") over the triggers measured. */
+export interface EqRiseSummaryRow {
+  key: string;
+  label: string;
+  /** Triggers measured (the window complete / bought). */
+  count: number;
+  medianRisePct: number | null;
+  avgRisePct: number | null;
+  /** Share of triggers whose rise reached each level (EqRiseResult.levels), %. */
+  reached: number[];
+  medianFallPct: number | null;
+  medianPeakDay: number | null;
+  /** Median close at the window's end vs the buy (until the exit: the trade's result), %. */
+  medianEndPct: number | null;
+  /** Share that ended above the buy price (until the exit: winning trades), %. */
+  endedUpPct: number | null;
+}
+
+export interface EqRiseResult {
+  strategyName: string;
+  definition: EqStrategyDefinition;
+  from: string;
+  to: string;
+  symbols: number;
+  windows: EqRiseWindow[];
+  /** The rise levels the summary counts (5 · 10 · 15 · 20 · 30 · 50 %). */
+  levels: number[];
+  /** Every trigger in the period, by date. */
+  triggers: EqRiseTrigger[];
+  requests: number;
+  seconds: number;
+  notes: string[];
+}
+
+export type EqRiseJob = EqJob<EqBacktestRequest, EqRiseResult>;
+
+/** Daily candles of one stock for a chart. */
+export interface EqCandleRow {
+  date: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
 }
 
 // ---- screener --------------------------------------------------------------------------------------------
@@ -503,7 +735,7 @@ export interface EqReturnsResult {
  *  Kite's request queue, then evaluated. */
 export interface EqJob<Req, Res> {
   id: string;
-  kind: 'BACKTEST' | 'SCREEN' | 'RETURNS';
+  kind: 'BACKTEST' | 'SCREEN' | 'RETURNS' | 'EXITS' | 'RISE';
   strategyName: string;
   status: 'RUNNING' | 'DONE' | 'FAILED' | 'CANCELLED';
   startedAt: number;

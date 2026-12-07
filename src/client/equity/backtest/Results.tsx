@@ -276,7 +276,7 @@ export function Results({ r }: { r: EqBacktestResult }) {
         {r.capital !== null ? (
           <StatCard label="Final capital" value={inr(r.finalEquity, 0)} tone={tone(r.netPnl)} hint={`from ${inr(r.capital, 0)} · ${signedInr(r.netPnl)}`} help={E.backtest.finalEquity} />
         ) : (
-          <StatCard label="Net P&L" value={signedInr(r.netPnl)} tone={tone(r.netPnl)} hint="no capital limit" help={E.backtest.netPnl} />
+          <StatCard label="Net P&L" value={signedInr(r.netPnl)} tone={tone(r.netPnl)} hint={r.invested ? `on ${compactInr(r.invested.most)} invested at most` : 'no capital limit'} help={E.backtest.netPnl} />
         )}
         <StatCard label="Return · CAGR" value={r.returnPct === null ? '—' : pct(r.returnPct)} tone={tone(r.returnPct)} hint={r.cagrPct === null ? 'CAGR needs a month or more' : `${pct(r.cagrPct)} a year`} help={{ ...E.backtest.returnPct, note: E.backtest.cagr.body }} />
         <StatCard label="Max drawdown" value={r.maxDrawdownPct === null ? compactInr(r.maxDrawdown) : pct(r.maxDrawdownPct)} tone={r.maxDrawdown < 0 ? 'bear' : undefined} hint={r.maxDrawdownPct === null ? 'below the best P&L' : compactInr(r.maxDrawdown)} help={E.backtest.drawdown} />
@@ -284,7 +284,7 @@ export function Results({ r }: { r: EqBacktestResult }) {
         <StatCard label="Profit factor" value={s.profitFactor === null ? '∞' : num(s.profitFactor)} hint={`avg ${signedInr(s.expectancy)} a trade`} help={{ ...E.backtest.profitFactor, note: E.backtest.expectancy.body }} />
         <StatCard label="Trades" value={s.trades.toLocaleString('en-IN')} hint={`${num(s.avgHoldingDays, 0)} days held avg${s.adds ? ` · ${s.adds} adds` : ''}`} help={{ ...E.backtest.trades, note: E.backtest.holding.body }} />
       </div>
-      <div className={clsx('grid grid-cols-2 gap-3', s.charges ? 'md:grid-cols-4' : 'md:grid-cols-3')}>
+      <div className={clsx('grid grid-cols-2 gap-3', ['md:grid-cols-3', 'md:grid-cols-4', 'md:grid-cols-5'][Number(s.charges > 0) + Number(!!r.invested)])}>
         <Tooltip content={E.backtest.benchmark} className="block">
           <div className="card p-3 text-xs">
             <p className="text-slate-500">NIFTY 50, bought and held</p>
@@ -302,6 +302,17 @@ export function Results({ r }: { r: EqBacktestResult }) {
             <div className="card p-3 text-xs">
               <p className="text-slate-500">Charges paid</p>
               <p className="mt-1 tabular-nums text-slate-200">{inr(s.charges, 0)}</p>
+            </div>
+          </Tooltip>
+        )}
+        {r.invested && (
+          <Tooltip content={E.backtest.invested} className="block">
+            <div className="card p-3 text-xs">
+              <p className="text-slate-500">Money in trades</p>
+              <p className="mt-1 tabular-nums text-slate-200">
+                most {inr(r.invested.most, 0)} <span className="text-slate-500">· {r.invested.mostStocks} stock{r.invested.mostStocks === 1 ? '' : 's'} on {shortDate(r.invested.mostDate)}</span>
+              </p>
+              <p className="tabular-nums text-slate-400">average {inr(r.invested.average, 0)}</p>
             </div>
           </Tooltip>
         )}
@@ -323,7 +334,7 @@ export function Results({ r }: { r: EqBacktestResult }) {
 
       {r.curve.length > 1 && (
         <Panel title="Account value & drawdown" help={{ ...E.backtest.curve, note: E.backtest.ddChart.body }}>
-          <CurveCharts points={r.curve} capital={r.capital} />
+          <CurveCharts points={r.curve} capital={r.capital ?? r.invested?.most ?? null} />
         </Panel>
       )}
 

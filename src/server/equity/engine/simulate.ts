@@ -78,7 +78,9 @@ export interface SimOptions {
 export interface SimOutput {
   trades: EqTrade[];
   skipped: EqSkip[];
-  curve: Array<{ date: string; equity: number }>;
+  /** Each trading day: the account value at the close, and the money in trades (what the open positions' buys cost)
+   *  with the stocks held — at that day's busiest moment (after the open's orders, or at the close if more). */
+  curve: Array<{ date: string; equity: number; invested: number; holding: number }>;
   openAtEnd: number;
   /** Trading days with at least one stock held, and all trading days. */
   exposedDays: number;
@@ -173,6 +175,9 @@ export function simulate(def: EqStrategyDefinition, stocks: SimStock[], opt: Sim
   const skipped: EqSkip[] = [];
   const curve: SimOutput['curve'] = [];
   let exposedDays = 0;
+  /** Money in trades now (Σ buy value of the open positions) and how many stocks that is. */
+  let investedNow = 0;
+  let holdingNow = 0;
 
   const held = () => slots.filter((s) => s.pos).length;
   const pendingBuys = () => slots.filter((s) => s.pending?.kind === 'ENTRY').length;
@@ -226,9 +231,11 @@ export function simulate(def: EqStrategyDefinition, stocks: SimStock[], opt: Sim
       return false;
     }
     cash -= value + ch;
+    investedNow += value;
     s.lastSkip[o.kind] = null;
     let p = s.pos;
     if (o.kind === 'ENTRY' || !p) {
+      holdingNow++;
       p = { fills: [], qty: 0, buyValue: 0, charges: 0, firstPrice: px, lastBuyPrice: px, adds: 0, pyramidStop: null, highWater: px, entryCheck: o.signalCheck, entryDate: date };
       s.pos = p;
     } else {
@@ -287,6 +294,8 @@ export function simulate(def: EqStrategyDefinition, stocks: SimStock[], opt: Sim
       fills: p.fills,
     });
     s.pos = null;
+    holdingNow--;
+    investedNow = holdingNow ? investedNow - p.buyValue : 0; // back to exactly 0 when nothing is held
   }
 
   for (const date of dates) {
@@ -336,6 +345,10 @@ export function simulate(def: EqStrategyDefinition, stocks: SimStock[], opt: Sim
         else buy(s, b.open, date, { kind, signalDate: o.signalDate, signalCheck: o.signalCheck, reason: `${o.reason} — bought at the next open`, ...(kind === 'ADD' ? { stopAfter: o.stopAfter } : {}) });
       }
     }
+
+    // The day's money in trades: after the open's orders (stops and targets below only sell), or at the close if more.
+    let dayInvested = investedNow;
+    let dayHolding = holdingNow;
 
     // 2. Stops and targets during the day.
     for (const s of today) {
@@ -428,7 +441,11 @@ export function simulate(def: EqStrategyDefinition, stocks: SimStock[], opt: Sim
       s.ptr++;
     }
     if (slots.some((s) => s.pos)) exposedDays++;
-    curve.push({ date, equity: round2(equity()) });
+    if (investedNow > dayInvested) {
+      dayInvested = investedNow;
+      dayHolding = holdingNow;
+    }
+    curve.push({ date, equity: round2(equity()), invested: round2(dayInvested), holding: dayHolding });
   }
 
   // Still open at the end: closed at the last close (charges counted, no slippage).

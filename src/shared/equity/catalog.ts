@@ -157,12 +157,16 @@ export const PRICE_FIELDS: Array<{ value: PriceField; label: string }> = [
 
 export const EQ_PRESETS: Array<{ value: EqPreset; label: string; of: 'STOCKS' | 'INDICES' }> = [
   { value: 'NIFTY50', label: 'NIFTY 50', of: 'STOCKS' },
+  { value: 'FNO', label: 'F&O stocks', of: 'STOCKS' },
+  { value: 'LIQ100', label: 'Liquid — ₹100 Cr+ traded a day', of: 'STOCKS' },
+  { value: 'LIQ50', label: 'Liquid — ₹50 Cr+ traded a day', of: 'STOCKS' },
+  { value: 'LIQ25', label: 'Liquid — ₹25 Cr+ traded a day', of: 'STOCKS' },
+  { value: 'LIQ10', label: 'Liquid — ₹10 Cr+ traded a day', of: 'STOCKS' },
   { value: 'NIFTYNEXT50', label: 'NIFTY Next 50', of: 'STOCKS' },
   { value: 'NIFTY100', label: 'NIFTY 100', of: 'STOCKS' },
   { value: 'MIDCAP150', label: 'NIFTY Midcap 150', of: 'STOCKS' },
   { value: 'SMALLCAP250', label: 'NIFTY Smallcap 250', of: 'STOCKS' },
   { value: 'NIFTY500', label: 'NIFTY 500', of: 'STOCKS' },
-  { value: 'FNO', label: 'F&O stocks', of: 'STOCKS' },
   { value: 'ALL', label: 'All NSE stocks', of: 'STOCKS' },
   { value: 'IDX_FNO', label: 'Indices with F&O (NIFTY, BANKNIFTY, SENSEX…)', of: 'INDICES' },
   { value: 'IDX_BROAD', label: 'Broad market — NSE', of: 'INDICES' },
@@ -172,6 +176,19 @@ export const EQ_PRESETS: Array<{ value: EqPreset; label: string; of: 'STOCKS' | 
   { value: 'IDX_OTHER', label: 'Bonds, VIX, leveraged — NSE', of: 'INDICES' },
   { value: 'IDX_BSE', label: 'BSE indices', of: 'INDICES' },
   { value: 'IDX_ALL', label: 'All indices (NSE + BSE)', of: 'INDICES' },
+];
+
+/**
+ * Liquid stocks (2026-12-07): NSE stocks by the money traded in them on a typical day — the median of close × volume
+ * over the last EQ_LIQUID_DAYS sessions of the candles stored on this computer (a block deal on one day doesn't
+ * count). Each list holds the ones above its amount (a ₹100 Cr+ stock is in every list).
+ */
+export const EQ_LIQUID_DAYS = 63;
+export const EQ_LIQUID_TIERS: Array<{ preset: EqPreset; minCr: number }> = [
+  { preset: 'LIQ100', minCr: 100 },
+  { preset: 'LIQ50', minCr: 50 },
+  { preset: 'LIQ25', minCr: 25 },
+  { preset: 'LIQ10', minCr: 10 },
 ];
 
 /** The preset of an index group. */

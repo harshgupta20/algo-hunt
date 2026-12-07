@@ -65,6 +65,18 @@ Strategies, watchlists and the history lines are read once per process and then 
 the database first); a history entry's `result` is read only when it's opened. Equity candles and screens are never
 stored ([equity.md](equity.md)).
 
+### Journal tables (017, 018)
+
+| Table | Purpose |
+| --- | --- |
+| `jr_settings` | One row (`id = 'main'`): `data` JSON — accounts (name, broker, capital, old names), strategies, setups, the trader's own dropdowns, Google Sheet links, date order, the trader's stock names (`stockNames`: "RIL" → RELIANCE) |
+| `jr_orders` | Each Buy / Sell / stop-loss change: `source` (`APP` entered in the app, `SHEET` a sheet row), `source_id` (the sheet link's id), `source_key` (the row's Timestamp; unique per sheet), `source_row`, `data` JSON (`JrOrderInput`), `overrides` JSON (018: a sheet row's account / strategy changed in the app — laid over `data`, kept when the sheet is read again; `{}` = none) |
+
+Both are read once per process and served from memory; writes go to the database first. A sheet is read from Google
+every 15 minutes while the app runs (never from the database) and only the rows that changed are written. Sheet
+status, prices and every figure are worked out in memory / on the page — nothing derived is stored
+([journal.md](journal.md)).
+
 ## 3. Retired tables (left untouched)
 
 The V1 pages and MCX V2 were removed from the code on 2026-09-27, but **their tables and data were not dropped**
