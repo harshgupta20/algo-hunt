@@ -3,7 +3,7 @@
  * round, ₹ and commas, Buy / Sell / Move, rows it can't use listed with the reason; the sheet link → its CSV.
  */
 import { describe, expect, it } from 'vitest';
-import { parseCsv, parseDate, readSheet, sheetCsvUrl } from '../../src/shared/journal';
+import { parseCsv, parseDate, readSheet, sheetCsvUrl, stampOrderOf } from '../../src/shared/journal';
 
 const opts = { fields: [{ name: 'Market trend', aliases: ['Trend'] }], dateOrder: 'DMY' as const, today: '2026-12-07' };
 
@@ -22,6 +22,25 @@ describe('the responses sheet', () => {
     expect(parseDate('7 Dec 2026', 'MDY')).toBe('2026-12-07');
     expect(parseDate('Dec 7, 2026', 'DMY')).toBe('2026-12-07');
     expect(parseDate('31/02/2026', 'DMY')).toBeNull();
+  });
+
+  it('a US-format Form sheet (12/7/2026 = 7 Dec): the Timestamps tell — not the day-first setting', () => {
+    const head = 'Timestamp,Date,Strategy,Stock Name,Account,Buy or Sell,Qty,Price,"\nStop Loss ",Target';
+    const csv = [head, '12/7/2026 21:42:59,12/7/2026,AGFS,COFORGE,Zerodha,Buy,12,2188.8,1975,2835', '12/7/2026 21:45:21,12/4/2026,AGFS,PARAGMILK,Groww,Buy,150,355.76,,'].join('\n');
+    const r = readSheet(csv, { ...opts, dateOrder: 'DMY', today: '2026-12-07' });
+    expect(r.dateOrder).toBe('MDY');
+    expect(r.orders.map((o) => [o.order.date, o.order.symbol, o.order.stopLoss])).toEqual([
+      ['2026-12-07', 'COFORGE', 1975],
+      ['2026-12-04', 'PARAGMILK', null],
+    ]);
+    // an Indian sheet of the same day reads day first
+    expect(readSheet(csv.replace(/12\/7\/2026/g, '07/12/2026').replace('12/4/2026', '04/12/2026'), { ...opts, dateOrder: 'MDY', today: '2026-12-07' }).dateOrder).toBe('DMY');
+  });
+
+  it('Timestamps: a date in the future or rows out of order show the wrong reading; nothing to tell → null', () => {
+    expect(stampOrderOf(['12/8/2026 10:00:00'], '2026-12-07')).toBe('DMY'); // 8 Dec would be tomorrow
+    expect(stampOrderOf(['1/2/2026 10:00:00', '2/1/2026 10:00:00'], '2026-12-07')).toBe('MDY'); // 2 Jan then 1 Feb, not 1 Feb then 2 Jan
+    expect(stampOrderOf(['3/5/2026 10:00:00'], '2026-12-07')).toBeNull(); // 3 May or 5 Mar: both long ago
   });
 
   it('a sheet typed by hand with the template’s titles (no Timestamp): rows keyed by their row number', () => {
@@ -98,7 +117,7 @@ describe('the responses sheet', () => {
     expect(sheetCsvUrl('https://docs.google.com/spreadsheets/d/e/2PACX-abc/pubhtml?gid=12&single=true')).toBe('https://docs.google.com/spreadsheets/d/e/2PACX-abc/pub?gid=12&single=true&output=csv');
     expect(sheetCsvUrl('https://docs.google.com/spreadsheets/d/e/2PACX-abc/pub?gid=12&single=true&output=tsv')).toBe('https://docs.google.com/spreadsheets/d/e/2PACX-abc/pub?gid=12&single=true&output=csv');
     expect(sheetCsvUrl('https://docs.google.com/spreadsheets/d/1AbC_d-9/edit#gid=987')).toBe('https://docs.google.com/spreadsheets/d/1AbC_d-9/export?format=csv&gid=987');
-    expect(sheetCsvUrl('https://docs.google.com/spreadsheets/d/1AbC_d-9/edit?usp=sharing')).toBe('https://docs.google.com/spreadsheets/d/1AbC_d-9/export?format=csv&gid=0');
+    expect(sheetCsvUrl('https://docs.google.com/spreadsheets/d/1AbC_d-9/edit?usp=sharing')).toBe('https://docs.google.com/spreadsheets/d/1AbC_d-9/export?format=csv'); // the first tab
     expect(sheetCsvUrl('http://docs.google.com/spreadsheets/d/1AbC/edit')).toBeNull();
     expect(sheetCsvUrl('https://evil.example.com/spreadsheets/d/1AbC/edit')).toBeNull();
     expect(sheetCsvUrl('https://docs.google.com/forms/d/1AbC/edit')).toBeNull();

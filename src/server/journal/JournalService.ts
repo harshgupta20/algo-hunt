@@ -78,12 +78,13 @@ async function fetchSheet(url: string): Promise<string> {
     throw new JournalError(502, `Couldn't reach Google: ${err instanceof Error ? err.message : String(err)}`);
   }
   const type = res.headers.get('content-type') ?? '';
+  if (res.status === 400) throw new JournalError(400, 'Google can’t find that tab in the sheet — open the responses tab and copy the link again (from the address bar, with its #gid=…).');
+  if (res.status === 404) throw new JournalError(404, 'Google says there’s no such sheet — check the link.');
   if (res.status === 401 || res.status === 403 || type.includes('text/html'))
     throw new JournalError(
       403,
-      'Google asked to sign in — the sheet isn’t open to the app. In the sheet: File → Share → Publish to web → pick the responses tab and “Comma-separated values (.csv)” → Publish, and paste that link (or share the sheet as “Anyone with the link”).',
+      'Google asked to sign in — the sheet isn’t open to the app. In the sheet: Share → General access “Anyone with the link” (Viewer) → Done (or File → Share → Publish to web → the responses tab → Comma-separated values (.csv) → Publish, and paste that link).',
     );
-  if (res.status === 404) throw new JournalError(404, 'Google says there’s no such sheet — check the link.');
   if (!res.ok) throw new JournalError(502, `Google answered ${res.status} — try again in a minute.`);
   const text = await res.text();
   if (text.length > MAX_CSV) throw new JournalError(413, 'The sheet is over 5 MB — the journal reads up to that.');
@@ -125,7 +126,7 @@ export class JournalService {
   }
 
   private statusOf(id: string): JrSourceStatus {
-    return this.status.get(id) ?? { id, syncedAt: null, error: null, rows: 0, orders: 0, added: 0, changed: 0, removed: 0, issues: [], columns: [], guesses: [], syncing: this.running.has(id) };
+    return this.status.get(id) ?? { id, syncedAt: null, error: null, rows: 0, orders: 0, added: 0, changed: 0, removed: 0, issues: [], columns: [], guesses: [], dateOrder: null, syncing: this.running.has(id) };
   }
 
   async state(): Promise<JrState> {
@@ -270,7 +271,7 @@ export class JournalService {
       return { key: o.key, row: o.row, order: s ? { ...o.order, symbol: s.symbol } : o.order };
     });
     issues.sort((a, b) => a.row - b.row);
-    return { rows: r.rows, orders: keyed.map((k) => k.order), issues, columns: r.columns, guesses: [...guesses.values()], keyed, headerOk };
+    return { rows: r.rows, orders: keyed.map((k) => k.order), issues, columns: r.columns, guesses: [...guesses.values()], dateOrder: r.dateOrder, keyed, headerOk };
   }
 
   /** A link checked before it's saved: what the journal would read from it. */
@@ -336,6 +337,7 @@ export class JournalService {
         issues: r.issues,
         columns: r.columns,
         guesses: r.guesses,
+        dateOrder: r.dateOrder,
         syncing: false,
       };
       this.status.set(id, st);

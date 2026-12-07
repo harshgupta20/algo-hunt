@@ -145,8 +145,16 @@ How the sheet is read:
   the like. Words in brackets don't count (`Stop loss (optional)`). **Check the link** shows what each column was
   read as.
 
-- **Dates:** day-first or month-first is told apart from the dates themselves. When it can't be (07/08/2026), the
-  setting in Setup decides. An empty Date takes the Timestamp's day.
+- **Dates:** Google writes dates in the sheet's own format. A US-format sheet writes 7 Dec as `12/7/2026`, an Indian one
+  as `07/12/2026`. The journal works out which in this order:
+  1. a 13th–31st in any date;
+  2. the Form's Timestamps (the moment each row was sent). The wrong reading puts a row in the future, rows out of the
+     order they were sent in, or the rows just sent months away from today;
+  3. the setting in Setup.
+
+  **Check the link** and the sheet's status say how the dates were read. An empty Date takes the Timestamp's day.
+- **The link:** a sheet's link without a tab (`…/edit?usp=sharing`) reads the first tab. A Form's sheet numbers its
+  responses tab itself, so the link must not assume tab 0.
 - **Stocks:** the symbol (`RELIANCE`, `NSE:RELIANCE-EQ`) or the company's name (`Reliance Industries Ltd`) is taken
   as written. Anything else is a **guess**, which you confirm once (see "Stock names" below).
 - **Numbers:** `₹` and commas are fine.

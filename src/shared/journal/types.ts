@@ -147,6 +147,8 @@ export interface JrSourceStatus {
   columns: Array<{ title: string; means: string | null }>;
   /** Stock names the journal guessed or couldn't find — to confirm. */
   guesses: JrStockGuess[];
+  /** How dates like 12/7/2026 were read at the last read. */
+  dateOrder: JrDateOrder | null;
   syncing: boolean;
 }
 
@@ -164,6 +166,7 @@ export interface JrSheetPreview {
   issues: JrSheetIssue[];
   columns: Array<{ title: string; means: string | null }>;
   guesses: JrStockGuess[];
+  dateOrder: JrDateOrder | null;
 }
 
 /** A stock's price for the holdings: Kite's last price while it is logged in, else the last close stored on this computer. */

@@ -434,6 +434,7 @@ function Sources({ draft, saved, statuses, onChange }: { draft: JrSettings; save
                   <>
                     Read {ago(st.syncedAt)}: {st.rows} row{st.rows === 1 ? '' : 's'} → {st.orders} in the journal
                     {st.added + st.changed + st.removed > 0 ? ` (last read: +${st.added} new · ${st.changed} changed · ${st.removed} removed)` : ''}
+                    <DatesRead order={st.dateOrder} />
                   </>
                 ) : (
                   'Not read yet'
@@ -448,7 +449,8 @@ function Sources({ draft, saved, statuses, onChange }: { draft: JrSettings; save
                   <span className="text-bear">{pv}</span>
                 ) : (
                   <>
-                    <span className="font-medium text-slate-200">Link works:</span> {pv.rows} row{pv.rows === 1 ? '' : 's'}, {pv.issues.filter((x) => x.level === 'SKIPPED').length} skipped.{' '}
+                    <span className="font-medium text-slate-200">Link works:</span> {pv.rows} row{pv.rows === 1 ? '' : 's'}, {pv.issues.filter((x) => x.level === 'SKIPPED').length} skipped
+                    <DatesRead order={pv.dateOrder} />.{' '}
                     {pv.orders.length > 0 && (
                       <span className="text-slate-400">
                         Last: {pv.orders.slice(-3).map((o) => `${o.date} ${o.action === 'MOVE' ? 'Move' : o.action === 'BUY' ? 'Buy' : 'Sell'} ${o.symbol}${o.action === 'MOVE' ? '' : ` ${o.qty} @ ${o.price}`}`).join(' · ')}
@@ -470,6 +472,16 @@ function Sources({ draft, saved, statuses, onChange }: { draft: JrSettings; save
         </Tooltip>
       </div>
     </div>
+  );
+}
+
+/** How the sheet's dates like 12/7/2026 were read. */
+function DatesRead({ order }: { order: JrSettings['dateOrder'] | null | undefined }) {
+  if (!order) return null;
+  return (
+    <Tooltip content={J.setup.datesRead}>
+      <span className="text-slate-400"> · dates read {order === 'MDY' ? 'month first, US style (12/7/2026 = 7 Dec)' : 'day first (07/12/2026 = 7 Dec)'}</span>
+    </Tooltip>
   );
 }
 

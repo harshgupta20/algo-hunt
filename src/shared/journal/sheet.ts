@@ -94,8 +94,32 @@ export function parseDate(raw: string, order: JrDateOrder): string | null {
   return null;
 }
 
+/**
+ * Day-first or month-first from a Google Form's Timestamps (the moment each row was sent — Google writes them in the
+ * sheet's own format, e.g. US 12/7/2026 = 7 Dec). The wrong order shows as: rows sent in the future, rows out of the
+ * order they were sent in, or — the rows just sent — months away from today while the other order says today.
+ * null: the Timestamps can't tell.
+ */
+export function stampOrderOf(stamps: string[], today: string): JrDateOrder | null {
+  const read = (order: JrDateOrder) => stamps.map((s) => (/^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b/.test(s.trim()) ? parseDate(s, order) : null)).filter((d): d is string => !!d);
+  const dmy = read('DMY');
+  const mdy = read('MDY');
+  if (!dmy.length || !mdy.length) return null;
+  const later = (ds: string[]) => ds.filter((d) => d > today).length;
+  if (later(dmy) !== later(mdy)) return later(dmy) < later(mdy) ? 'DMY' : 'MDY';
+  const backwards = (ds: string[]) => ds.filter((d, i) => i > 0 && d < ds[i - 1]!).length;
+  if (backwards(dmy) !== backwards(mdy)) return backwards(dmy) < backwards(mdy) ? 'DMY' : 'MDY';
+  const days = (ds: string[]) => (Date.parse(today) - Date.parse(ds.reduce((a, b) => (a > b ? a : b)))) / 86_400_000;
+  const [a, b] = [days(dmy), days(mdy)];
+  if (a <= 45 && b > 45) return 'DMY';
+  if (b <= 45 && a > 45) return 'MDY';
+  return null;
+}
+
 /** Day-first or month-first, from the dates themselves (a 13th–31st shows which); `fallback` when they can't tell. */
-export function dateOrderOf(values: string[], fallback: JrDateOrder): JrDateOrder {
+export function dateOrderOf(values: string[], fallback: JrDateOrder): JrDateOrder;
+export function dateOrderOf(values: string[], fallback: null): JrDateOrder | null;
+export function dateOrderOf(values: string[], fallback: JrDateOrder | null): JrDateOrder | null {
   let dmy = 0;
   let mdy = 0;
   for (const v of values) {
@@ -142,6 +166,8 @@ export interface SheetRead {
   orders: Array<{ row: number; key: string; order: JrOrderInput }>;
   issues: JrSheetIssue[];
   columns: Array<{ title: string; means: string | null }>;
+  /** How dates like 12/7/2026 were read (null: nothing read). */
+  dateOrder: JrDateOrder | null;
 }
 
 /**
@@ -176,14 +202,15 @@ export function readSheet(csv: string, opts: { fields: Array<{ name: string; ali
   if (missing.length) {
     const titles = missing.map((k) => `“${JR_COLUMNS.find((c) => c.key === k)!.title}”`).join(', ');
     issues.push({ row: 1, level: 'SKIPPED', message: `No ${titles} column — the sheet's first row must hold the Form's question titles (see the setup guide). Nothing was read.` });
-    return { rows: body.length, orders, issues, columns };
+    return { rows: body.length, orders, issues, columns, dateOrder: null };
   }
   const cell = (r: string[], k: JrColumn) => {
     const i = at.get(k);
     return i === undefined ? '' : (r[i] ?? '').trim();
   };
   const dateCells = body.flatMap((r) => [cell(r, 'date'), cell(r, 'timestamp')]).filter(Boolean);
-  const order = dateOrderOf(dateCells, opts.dateOrder);
+  // A 13th–31st tells; else the Form's Timestamps; else the trader's setting
+  const order = dateOrderOf(dateCells, null) ?? stampOrderOf(body.map((r) => cell(r, 'timestamp')).filter(Boolean), opts.today) ?? opts.dateOrder;
   const seen = new Map<string, number>();
 
   body.forEach((r, i) => {
@@ -245,7 +272,7 @@ export function readSheet(csv: string, opts: { fields: Array<{ name: string; ali
       },
     });
   });
-  return { rows: body.length, orders, issues, columns };
+  return { rows: body.length, orders, issues, columns, dateOrder: order };
 }
 
 /**
@@ -271,6 +298,7 @@ export function sheetCsvUrl(raw: string): string | null {
   }
   const id = /\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/.exec(u.pathname)?.[1];
   if (!id || id === 'e') return null;
-  const gid = /gid=(\d+)/.exec(u.hash)?.[1] ?? u.searchParams.get('gid') ?? '0';
-  return `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=${gid}`;
+  // No tab in the link: Google's first tab (a Form's sheet numbers its responses tab itself — there may be no tab 0)
+  const gid = /gid=(\d+)/.exec(u.hash)?.[1] ?? u.searchParams.get('gid');
+  return `https://docs.google.com/spreadsheets/d/${id}/export?format=csv${gid ? `&gid=${gid}` : ''}`;
 }
