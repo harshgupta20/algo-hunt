@@ -25,7 +25,7 @@ import {
   type JrState,
 } from '@/shared/journal';
 import { childLogger } from '../utils/logger';
-import { sameOrder, sheetOf, type JournalStore, type SheetRow } from './store';
+import { diffFromSheet, sameOrder, sheetOf, type JournalStore, type SheetRow } from './store';
 
 const log = childLogger('journal');
 
@@ -189,16 +189,20 @@ export class JournalService {
     return this.deps.store.addOrder({ ...input, ...(input.action === 'MOVE' ? { qty: 0, price: 0 } : {}), symbol: await this.symbolOf(input.symbol) });
   }
 
-  private async own(id: string): Promise<JrOrder> {
+  private async find(id: string): Promise<JrOrder> {
     const o = (await this.deps.store.orders()).find((x) => x.id === id);
     if (!o) throw new JournalError(404, 'That trade row was removed');
-    if (o.source === 'SHEET') throw new JournalError(409, `This row comes from your Google Sheet (row ${o.row ?? '?'}) — change or delete it there; the journal follows the sheet.`);
     return o;
   }
 
+  /**
+   * A row changed. Entered in the app: changed. From the sheet: the fields that now differ from the sheet are laid
+   * over it and kept when the sheet is read again (the sheet isn't touched); the sheet's own values again = no change.
+   */
   async updateOrder(id: string, input: JrOrderInput): Promise<JrOrder> {
-    await this.own(id);
-    const out = await this.deps.store.updateOrder(id, { ...input, ...(input.action === 'MOVE' ? { qty: 0, price: 0 } : {}), symbol: await this.symbolOf(input.symbol) });
+    const o = await this.find(id);
+    const next = { ...input, ...(input.action === 'MOVE' ? { qty: 0, price: 0 } : {}), symbol: await this.symbolOf(input.symbol) };
+    const out = o.source === 'SHEET' ? await this.deps.store.editRow(id, diffFromSheet(sheetOf(o), next)) : await this.deps.store.updateOrder(id, next);
     if (!out) throw new JournalError(404, 'That trade row was removed');
     return out;
   }
@@ -219,17 +223,14 @@ export class JournalService {
         out.push((await this.deps.store.updateOrder(o.id, { ...input, ...edit }))!);
         continue;
       }
-      const sheet = sheetOf(o);
-      const next: JrRowEdit = { ...(o.edited ?? {}), ...edit };
-      if (next.account !== undefined && normName(next.account) === normName(sheet.account)) delete next.account;
-      if (next.strategy !== undefined && normName(next.strategy ?? '') === normName(sheet.strategy ?? '')) delete next.strategy;
-      out.push((await this.deps.store.editRow(o.id, next))!);
+      out.push((await this.deps.store.editRow(o.id, diffFromSheet(sheetOf(o), { ...(o.edited ?? {}), ...edit })))!);
     }
     return out;
   }
 
   async removeOrder(id: string): Promise<void> {
-    await this.own(id);
+    const o = await this.find(id);
+    if (o.source === 'SHEET') throw new JournalError(409, `This row comes from your Google Sheet (row ${o.row ?? '?'}) — delete it in the sheet; the journal follows the sheet.`);
     await this.deps.store.removeOrder(id);
   }
 
@@ -316,6 +317,13 @@ export class JournalService {
       }
       const remove = existing.filter((o) => !kept.has(o.id)).map((o) => o.id);
       if (add.length || update.length || remove.length) await this.deps.store.applySheet(id, add, update, remove);
+      // A change made in the app that the sheet now has too: no longer a change
+      for (const u of update) {
+        const old = byKey.get(u.key)!;
+        if (!old.edited) continue;
+        const left = diffFromSheet(u.order, old.edited);
+        if (Object.keys(left).length !== Object.keys(old.edited).length) await this.deps.store.editRow(u.id, left);
+      }
       const st: JrSourceStatus = {
         id,
         syncedAt: new Date(this.now()).toISOString(),

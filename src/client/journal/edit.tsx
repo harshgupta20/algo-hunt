@@ -6,7 +6,7 @@
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { normName, type JrOrder, type JrRowEdit, type JrSettings } from '@/shared/journal';
+import { normName, type JrOrder, type JrOrderInput, type JrRowEdit, type JrSettings } from '@/shared/journal';
 import { Tooltip, type TooltipContent } from '../components/Tooltip';
 import { uid } from '../equity/format';
 import { jrApi } from './api';
@@ -34,6 +34,29 @@ export function useRowEdit(settings: JrSettings | null) {
     pending: m.isPending,
     error: m.error as Error | null,
   };
+}
+
+const LABEL: Record<keyof JrOrderInput, string> = {
+  date: 'Date',
+  account: 'Account',
+  action: 'Action',
+  symbol: 'Stock',
+  qty: 'Qty',
+  price: 'Price',
+  stopLoss: 'Stop loss',
+  target: 'Target',
+  strategy: 'Strategy',
+  tags: 'Setups',
+  fields: 'Your dropdowns',
+  comments: 'Comments',
+};
+const show = (v: unknown): string =>
+  v === null || v === undefined || v === '' ? '—' : Array.isArray(v) ? v.join(', ') || '—' : typeof v === 'object' ? Object.entries(v as Record<string, string>).map(([k, x]) => `${k}: ${x}`).join(', ') || '—' : String(v);
+
+/** A sheet row changed here: each change as "Qty 10 → 12" (the sheet's value → the journal's). */
+export function sheetChanges(o: JrOrder): string[] {
+  if (!o.edited || !o.sheet) return [];
+  return (Object.keys(o.edited) as Array<keyof JrOrderInput>).filter((k) => k in LABEL).map((k) => `${LABEL[k]} ${show(o.sheet![k])} → ${show(o[k])}`);
 }
 
 const NEW = '\u0000new';

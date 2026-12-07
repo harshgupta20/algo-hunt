@@ -14,7 +14,7 @@ import { jrApi } from './api';
 import { J } from './help';
 import { CsvButton, Heads, td } from './parts';
 import { JR_STATE_KEY, type JournalData } from './useJournal';
-import { PickCell, useRowEdit } from './edit';
+import { PickCell, sheetChanges, useRowEdit } from './edit';
 import { heldOf, squareOffOf } from './Holdings';
 import type { Held } from './OrderForm';
 
@@ -109,7 +109,7 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                   <span className="w-28 truncate text-slate-500">{c.account}</span>
                   <span className="text-warn">{c.message}</span>
                   <span className="ml-auto text-[11px] text-slate-500">{o ? (o.source === 'APP' ? 'app' : `${sourceName.get(o.sourceId ?? '') ?? 'sheet'} row ${o.row ?? '?'}`) : ''}</span>
-                  {o?.source === 'APP' && <IconButton help={J.form.edit} onClick={() => onEdit(o)}><Pencil className="h-3.5 w-3.5" /></IconButton>}
+                  {o && <IconButton help={J.form.edit} onClick={() => onEdit(o)}><Pencil className="h-3.5 w-3.5" /></IconButton>}
                 </li>
               );
             })}
@@ -165,7 +165,14 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                       '—'
                     )}
                   </td>
-                  <td className={clsx(td, 'font-sans text-[11px] text-slate-500')}>{r.source === 'APP' ? 'App' : `${r.sourceName} · row ${r.row ?? '?'}`}</td>
+                  <td className={clsx(td, 'font-sans text-[11px] text-slate-500')}>
+                    {r.source === 'APP' ? 'App' : `${r.sourceName} · row ${r.row ?? '?'}`}
+                    {sheetChanges(r).length > 0 && (
+                      <Tooltip content={{ ...J.form.changed, note: sheetChanges(r).join(' · ') }}>
+                        <span className="ml-1.5 text-warn">· changed</span>
+                      </Tooltip>
+                    )}
+                  </td>
                   <td className={clsx(td, 'font-sans')}>
                     {r.checks.length ? (
                       <Tooltip content={{ ...J.checks.banner, title: 'To check', body: r.checks.map((c) => c.message).join(' · ') }}>
@@ -187,11 +194,11 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                         </Tooltip>
                       ) : null;
                     })()}
+                    <IconButton help={J.form.edit} onClick={() => onEdit(r)}>
+                      <Pencil className="h-3.5 w-3.5" />
+                    </IconButton>
                     {r.source === 'APP' ? (
                       <span className="flex items-center gap-0.5">
-                        <IconButton help={J.form.edit} onClick={() => onEdit(r)}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </IconButton>
                         <IconButton
                           help={J.form.remove}
                           disabled={remove.isPending}
@@ -204,7 +211,7 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                       </span>
                     ) : (
                       <Tooltip content={J.form.sheetRow}>
-                        <span className="text-[11px] text-slate-600">in the sheet</span>
+                        <span className="text-[11px] text-slate-600">sheet</span>
                       </Tooltip>
                     )}
                     </span>

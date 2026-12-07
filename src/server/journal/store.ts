@@ -24,14 +24,39 @@ export interface JournalStore {
   applySheet(sourceId: string, add: SheetRow[], update: Array<SheetRow & { id: string }>, remove: string[]): Promise<void>;
   /** Every order a sheet gave (its link was removed). */
   removeSource(sourceId: string): Promise<number>;
-  /** A sheet row's account / strategy changed in the app (`{}` = back to the sheet's). */
+  /** A sheet row changed in the app — the fields that differ from the sheet (`{}` = back to the sheet's). */
   editRow(id: string, edit: JrRowEdit): Promise<JrOrder | null>;
 }
 
-/** A row with the app's changes on top (a sheet row changed in the app: `edited`, and what the sheet says in `sheet`). */
+/** A row with the app's changes on top (a sheet row changed in the app: `edited`, and the row as the sheet has it in `sheet`). */
 export function withEdits(raw: Omit<JrOrder, 'edited' | 'sheet'>, edit: JrRowEdit | null | undefined): JrOrder {
   if (!edit || !Object.keys(edit).length) return { ...raw, edited: null, sheet: null };
-  return { ...raw, ...edit, edited: { ...edit }, sheet: { account: raw.account, strategy: raw.strategy } };
+  return { ...raw, ...structuredClone(edit), edited: structuredClone(edit), sheet: orderData(raw) };
+}
+
+/** The fields of `next` that differ from the sheet's row (names compared without case / spaces; setups in any order). */
+export function diffFromSheet(sheet: JrOrderInput, next: JrRowEdit): JrRowEdit {
+  const norm = (v: string | null | undefined) => (v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const same: { [K in keyof JrOrderInput]: (a: JrOrderInput[K], b: JrOrderInput[K]) => boolean } = {
+    date: (a, b) => a === b,
+    account: (a, b) => norm(a) === norm(b),
+    action: (a, b) => a === b,
+    symbol: (a, b) => a.toUpperCase() === b.toUpperCase(),
+    qty: (a, b) => a === b,
+    price: (a, b) => a === b,
+    stopLoss: (a, b) => a === b,
+    target: (a, b) => a === b,
+    strategy: (a, b) => norm(a) === norm(b),
+    tags: (a, b) => JSON.stringify(a.map(norm).sort()) === JSON.stringify(b.map(norm).sort()),
+    fields: (a, b) => JSON.stringify(Object.entries(a).filter(([, v]) => v).sort()) === JSON.stringify(Object.entries(b).filter(([, v]) => v).sort()),
+    comments: (a, b) => norm(a) === norm(b),
+  };
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(same) as Array<keyof JrOrderInput>) {
+    if (!(k in next) || next[k] === undefined) continue;
+    if (!(same[k] as (a: unknown, b: unknown) => boolean)(sheet[k], next[k])) out[k] = structuredClone(next[k]);
+  }
+  return out as JrRowEdit;
 }
 
 /** The row as the sheet has it — what a new read of the sheet is compared with. */

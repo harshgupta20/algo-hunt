@@ -12,6 +12,7 @@ import { eqApi } from '../equity/api';
 import { inr, istToday } from '../equity/format';
 import { jrApi } from './api';
 import { J } from './help';
+import { sheetChanges } from './edit';
 import { JR_STATE_KEY } from './useJournal';
 
 const blank = (s: JrSettings): JrOrderInput => ({
@@ -56,6 +57,15 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
     enabled: !picked && search.trim().length > 0,
     staleTime: 60_000,
   });
+  const fromSheet = order?.source === 'SHEET';
+  const changes = order ? sheetChanges(order) : [];
+  const reset = useMutation({
+    mutationFn: () => jrApi.updateOrder(order!.id, { ...order!, ...order!.sheet! }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: JR_STATE_KEY });
+      onClose();
+    },
+  });
   const save = useMutation({
     mutationFn: () => {
       const body = { ...o, fields: Object.fromEntries(Object.entries(o.fields).filter(([, v]) => v)) };
@@ -74,12 +84,30 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
   const risk = !move && o.stopLoss !== null && o.price > 0 ? (o.price - o.stopLoss) * o.qty : null;
   const reward = !move && o.target !== null && o.price > 0 ? (o.target - o.price) * o.qty : null;
 
-  const title = order ? 'Change the row' : prefill?.action === 'SELL' ? `Square off ${prefill.symbol ?? ''}` : prefill?.action === 'MOVE' ? `Move stop-loss / target — ${prefill.symbol ?? ''}` : prefill?.symbol ? `Buy more ${prefill.symbol}` : 'Add a trade row';
+  const title = fromSheet ? `Change sheet row ${order!.row ?? ''} — ${order!.symbol}` : order ? 'Change the row' : prefill?.action === 'SELL' ? `Square off ${prefill.symbol ?? ''}` : prefill?.action === 'MOVE' ? `Move stop-loss / target — ${prefill.symbol ?? ''}` : prefill?.symbol ? `Buy more ${prefill.symbol}` : 'Add a trade row';
 
   return (
     <div className="mb-4 scroll-mt-4" ref={box}>
       <Section title={title} help={prefill?.action === 'SELL' ? J.trade.squareOff : J.form.section}>
         <div className="flex flex-col gap-3">
+          {fromSheet && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-ink-700/60 bg-ink-950/40 px-3 py-2 text-xs text-slate-300">
+              <span>
+                From your Google Sheet (row {order!.row ?? '?'}). Fix any field here — the journal keeps your change over the sheet’s value, even when the sheet is read again. The sheet itself isn’t changed.
+              </span>
+              {changes.length > 0 && (
+                <>
+                  <span className="text-warn">Changed here: {changes.join(' · ')}</span>
+                  <Tooltip content={J.form.reset}>
+                    <button type="button" className="btn-ghost ml-auto whitespace-nowrap px-2 py-0.5 text-[11px]" disabled={reset.isPending} onClick={() => reset.mutate()}>
+                      {reset.isPending ? 'Undoing…' : 'Back to the sheet’s values'}
+                    </button>
+                  </Tooltip>
+                </>
+              )}
+              {reset.error && <span className="text-bear">{(reset.error as Error).message}</span>}
+            </div>
+          )}
           {holding && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-ink-700/60 bg-ink-950/40 px-3 py-2 text-xs text-slate-300">
               <span>

@@ -3,15 +3,16 @@
 /** Closed trades in the period: P&L, %, R, the plan (stop-loss, target, reward : risk), days held — click one for its rows. */
 import { useMemo, useState } from 'react';
 import clsx from 'clsx';
-import { MessageSquare, X } from 'lucide-react';
+import { MessageSquare, Pencil, X } from 'lucide-react';
 import { closedIn, type JrPosition } from '@/shared/journal';
 import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
+import { IconButton } from '../components/ui';
 import { downloadCsv, inr, num, pct, pnlClass, shortDate } from '../equity/format';
 import { J } from './help';
 import { CsvButton, Heads, Pnl, rText, rr, td } from './parts';
 import type { JournalData } from './useJournal';
-import { PickCell, useRowEdit } from './edit';
+import { PickCell, sheetChanges, useRowEdit } from './edit';
 import type { JrOrder, JrSettings } from '@/shared/journal';
 
 const OUTCOME = { WIN: 'Won', LOSS: 'Lost', FLAT: 'Flat', OPEN: 'Open' } as const;
@@ -54,7 +55,7 @@ function columns(fieldNames: string[]): Column<JrPosition>[] {
   ];
 }
 
-export function ClosedTrades({ d }: { d: JournalData }) {
+export function ClosedTrades({ d, onEdit }: { d: JournalData; onEdit: (o: JrOrder) => void }) {
   const closed = useMemo(() => closedIn(d.shown, d.view), [d.shown, d.view]);
   const fieldNames = useMemo(() => d.settings?.fields.map((f) => f.name) ?? [], [d.settings]);
   const cols = useMemo(() => columns(fieldNames), [fieldNames]);
@@ -94,7 +95,7 @@ export function ClosedTrades({ d }: { d: JournalData }) {
           <tbody className="divide-y divide-ink-700/50">
             <NoMatchRow table={table} colSpan={cols.length} />
             {table.rows.slice(0, shown).map((p) => (
-              <TradeRow key={p.key} p={p} cols={cols.length} on={open === p.key} onClick={() => setOpen(open === p.key ? null : p.key)} orders={orders} settings={d.settings!} editor={editor} />
+              <TradeRow key={p.key} p={p} cols={cols.length} on={open === p.key} onClick={() => setOpen(open === p.key ? null : p.key)} orders={orders} settings={d.settings!} editor={editor} onEdit={onEdit} />
             ))}
             {!closed.length && (
               <tr>
@@ -119,7 +120,7 @@ export function ClosedTrades({ d }: { d: JournalData }) {
   );
 }
 
-function TradeRow({ p, cols, on, onClick, orders, settings, editor }: { p: JrPosition; cols: number; on: boolean; onClick: () => void; orders: Map<string, JrOrder>; settings: JrSettings; editor: ReturnType<typeof useRowEdit> }) {
+function TradeRow({ p, cols, on, onClick, orders, settings, editor, onEdit }: { p: JrPosition; cols: number; on: boolean; onClick: () => void; orders: Map<string, JrOrder>; settings: JrSettings; editor: ReturnType<typeof useRowEdit>; onEdit: (o: JrOrder) => void }) {
   const rows = p.orderIds.map((id) => orders.get(id));
   return (
     <>
@@ -182,7 +183,21 @@ function TradeRow({ p, cols, on, onClick, orders, settings, editor }: { p: JrPos
                           <td className="pr-3 text-right tabular-nums text-slate-200">{num(f.qty, 0)}</td>
                           <td className="pr-3 tabular-nums text-slate-400">@ {num(f.price)}</td>
                           <td className="pr-3 text-right tabular-nums">{f.pnl !== null ? <Pnl v={f.pnl} /> : ''}</td>
-                          <td className="text-slate-500">{src?.source === 'SHEET' ? `sheet row ${src.row ?? '?'}` : 'app'}</td>
+                          <td className="pr-2 text-slate-500">
+                            {src?.source === 'SHEET' ? `sheet row ${src.row ?? '?'}` : 'app'}
+                            {src && sheetChanges(src).length > 0 && (
+                              <Tooltip content={{ ...J.form.changed, note: sheetChanges(src).join(' · ') }}>
+                                <span className="ml-1 text-warn">· changed</span>
+                              </Tooltip>
+                            )}
+                          </td>
+                          <td>
+                            {src && (
+                              <IconButton help={J.form.edit} onClick={() => onEdit(src)}>
+                                <Pencil className="h-3 w-3" />
+                              </IconButton>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}

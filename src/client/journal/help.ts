@@ -17,7 +17,7 @@ export const J = {
     holdings: { title: 'Holdings', body: 'What you hold now, in each account: cost, today’s price and P&L, how far the stop-loss and target are, and what’s lost if the stop is hit.' } satisfies H,
     trades: { title: 'Closed trades', body: 'Each trade from the first Buy until all of it was sold: P&L, %, R, the plan (stop-loss, target, reward : risk) and how long it was held. Click one for its rows and comments.' } satisfies H,
     analysis: { title: 'Analysis', body: 'Which strategy, account, setup, stock, sector, month or holding time makes the money — and how well you kept to your stop-losses and targets.' } satisfies H,
-    rows: { title: 'Rows', body: 'Every Buy, Sell and stop-loss change as entered (in the app or the Google Sheet), with the rows to check. Rows entered here can be changed or deleted; sheet rows are changed in the sheet.' } satisfies H,
+    rows: { title: 'Rows', body: 'Every Buy, Sell and stop-loss change as entered (in the app or the Google Sheet), with the rows to check. Any row can be changed here (✎) — a sheet row keeps your change over the sheet’s value; rows entered here can also be deleted (sheet rows are deleted in the sheet).' } satisfies H,
     setup: { title: 'Setup', body: 'Your lists — accounts (with capital), strategies, setups and your own dropdowns — and the Google Form + sheet link the journal reads.' } satisfies H,
   },
 
@@ -160,9 +160,11 @@ export const J = {
     comments: { title: 'Comments', body: 'Why you took it, how you felt, what to learn (optional).' } satisfies H,
     save: { title: 'Save the row', body: 'Adds it to the journal — every figure updates at once.' } satisfies H,
     cancel: { title: 'Cancel', body: 'Close without saving.' } satisfies H,
-    edit: { title: 'Change this row', body: 'Open it in the form above.' } satisfies H,
+    edit: { title: 'Change this row', body: 'Open it in the form above — any field: date, account, stock, quantity, price, stop-loss, target, strategy, setups, comments.', note: 'A row from your Google Sheet: the change is kept in the journal over the sheet’s value (the sheet isn’t changed).' } satisfies H,
+    reset: { title: 'Back to the sheet’s values', body: 'Undo every change made here to this row — it reads as the Google Sheet has it again.' } satisfies H,
     remove: { title: 'Delete this row', body: 'Removes it from the journal (rows entered in the app only).' } satisfies H,
-    sheetRow: { title: 'From your Google Sheet', body: 'Change or delete it in the sheet — the journal follows the sheet at its next read.', note: 'Its account and strategy can be changed right here too (the dropdowns) — that change stays even when the sheet is read again.' } satisfies H,
+    sheetRow: { title: 'From your Google Sheet', body: 'Change any field here (✎) — the journal keeps your change over the sheet’s value, even when the sheet is read again. To delete the row, delete it in the sheet.' } satisfies H,
+    changed: { title: 'Changed here', body: 'This sheet row was changed in the journal — its values here differ from the sheet’s (the sheet’s value → the journal’s).' } satisfies H,
   },
 
   stocks: {

@@ -31,7 +31,8 @@ There are two ways to enter rows:
 2. **In a Google Form** (on your phone). The journal reads the Form's responses sheet every 15 minutes while the app
    runs, or at once when you click **Read now** under **Setup → Paste your Google Sheet link here**.
    - Rows added, changed or deleted in the sheet change here too.
-   - The app never writes to the sheet. Sheet rows are changed in the sheet (except account and strategy, below).
+   - The app never writes to the sheet. A sheet row can still be corrected in the journal (see "Fixing a wrong
+     entry" below). Delete a row in the sheet.
 3. **In a Google Sheet you type in.** A blank Google Sheet with the journal's column titles. **Setup → Column
    titles** copies them, tab-separated, so they paste into A1 one per column. **Sheet template** downloads them as a
    CSV for File → Import. Write one trade per row and add new rows at the bottom, because rows without a Timestamp
@@ -75,6 +76,21 @@ Every open holding (**Holdings** tab) has three buttons. Each opens the Add trad
 On the **Rows** tab, every Buy and Sell row of a trade that is still open has a **Square off** button too.
 
 A row entered here must not also be sent in the Google Form, or it counts twice.
+
+### Fixing a wrong entry
+
+Any row can be corrected in the journal: date, account, Buy / Sell, stock, quantity, price, stop-loss, target,
+strategy, setups, your dropdowns and comments. Click **✎** on the row, either on the **Rows** tab or in a closed
+trade's detail. The form opens with the row's values. Change what was wrong, then click **Save changes**.
+
+- **A row entered in the app** is simply changed.
+- **A row from your Google Sheet**: the journal keeps your correction on top of the sheet's value, and the sheet
+  itself isn't changed. Later reads of the sheet keep the correction.
+  - A field you didn't touch still follows the sheet.
+  - If you later make the same fix in the sheet, the journal's correction is dropped, since nothing differs any more.
+  - The form shows what was changed ("Qty 10 → 12"), and **Back to the sheet's values** undoes it. On the Rows tab,
+    such a row is marked **· changed**.
+  - A sheet row can't be deleted here. Delete it in the sheet and the journal follows.
 
 ### Changing the account or strategy
 

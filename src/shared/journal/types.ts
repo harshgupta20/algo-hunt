@@ -103,15 +103,15 @@ export interface JrOrderInput {
 
 export type JrOrderSource = 'APP' | 'SHEET';
 
-/** The account / strategy changed in the app on a sheet row (the sheet keeps its own). */
-export type JrRowEdit = Partial<Pick<JrOrderInput, 'account' | 'strategy'>>;
+/** What was changed in the app on a sheet row — any field (the sheet itself keeps its own values). */
+export type JrRowEdit = Partial<JrOrderInput>;
 
 export interface JrOrder extends JrOrderInput {
   id: string;
   source: JrOrderSource;
-  /** SHEET rows changed in the app: what was changed (account / strategy above are the changed ones) and what the sheet says. */
+  /** SHEET rows changed in the app: the fields changed (the values above are the changed ones), and the row as the sheet has it. */
   edited: JrRowEdit | null;
-  sheet: Pick<JrOrderInput, 'account' | 'strategy'> | null;
+  sheet: JrOrderInput | null;
   /** SHEET: the JrSource it came from, and the row's key there (its Timestamp, or its row number). */
   sourceId: string | null;
   sourceKey: string | null;

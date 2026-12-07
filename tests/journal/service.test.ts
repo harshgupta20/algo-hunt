@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { defaultJournalSettings, type JrOrderInput } from '../../src/shared/journal';
-import { JournalService, type JournalStock } from '../../src/server/journal/JournalService';
+import { JournalService, SHEET_EVERY_MS, type JournalStock } from '../../src/server/journal/JournalService';
 import { MemoryJournalStore } from '../../src/server/journal/store';
 
 const STOCKS: JournalStock[] = [
@@ -214,5 +214,37 @@ describe('journal service', () => {
     expect(saved.orders.map((o) => o.symbol)).toEqual(['RELIANCE', 'RIIL', 'RELIANCE', 'QWERTY']);
     st = saved.sources[0]!;
     expect(st.guesses.map((g) => g.text)).toEqual(['QWERTY']);
+  });
+
+  it('a sheet row changed in the app — any field: kept over later reads; fixed in the sheet too → no longer a change; back to the sheet’s values', async () => {
+    const t = setup();
+    await t.svc.saveSettings({ ...defaultJournalSettings(), sources: [{ id: 's1', name: 'Form', url: URL1, enabled: true }] });
+    const row = (target: string, qty = '10') => [`01/12/2026 10:00:00,01/12/2026,Main account,Buy,TCS,${qty},3400,3300,${target},Swing,,`];
+    t.setCsv(row(''));
+    await t.svc.sync('s1');
+    let o = (await t.svc.state()).orders[0]!;
+
+    o = await t.svc.updateOrder(o.id, { ...o, qty: 12, price: 3410, stopLoss: 3350, strategy: 'Positional', comments: 'typed 10 by mistake' });
+    expect([o.qty, o.price, o.stopLoss, o.strategy, o.comments]).toEqual([12, 3410, 3350, 'Positional', 'typed 10 by mistake']);
+    expect(o.edited).toEqual({ qty: 12, price: 3410, stopLoss: 3350, strategy: 'Positional', comments: 'typed 10 by mistake' });
+    expect(o.sheet).toMatchObject({ qty: 10, price: 3400, stopLoss: 3300, strategy: 'Swing', comments: null });
+
+    // The sheet changes another field: that comes through, the app's changes stay
+    t.setCsv(row('3600'));
+    t.later(SHEET_EVERY_MS);
+    await t.svc.sync('s1');
+    o = (await t.svc.state()).orders[0]!;
+    expect([o.qty, o.price, o.target]).toEqual([12, 3410, 3600]);
+
+    // The quantity is fixed in the sheet too: no longer a change made here
+    t.setCsv(row('3600', '12'));
+    await t.svc.sync('s1');
+    o = (await t.svc.state()).orders[0]!;
+    expect(Object.keys(o.edited!)).toEqual(['price', 'stopLoss', 'strategy', 'comments']);
+
+    // Back to the sheet's values: no changes left; a sheet row still can't be deleted here
+    o = await t.svc.updateOrder(o.id, { ...o, ...o.sheet! });
+    expect([o.edited, o.sheet, o.qty, o.price, o.strategy]).toEqual([null, null, 12, 3400, 'Swing']);
+    await expect(t.svc.removeOrder(o.id)).rejects.toThrow(/delete it in the sheet/);
   });
 });
