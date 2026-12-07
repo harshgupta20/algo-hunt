@@ -164,7 +164,7 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
               <Segmented
                 label="Action"
                 value={o.action}
-                onChange={(action) => set({ action })}
+                onChange={(action) => set({ action, via: undefined })}
                 options={[
                   { value: 'BUY', label: 'Buy', help: J.form.buy },
                   { value: 'SELL', label: 'Sell', help: J.form.sell },
@@ -290,6 +290,8 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
               }}
             />
             <OnOff label="Count in the figures" on={counted} help={J.list.formCount} onClick={() => set({ counted: !counted })} />
+            {o.action === 'BUY' && <OnOff label="IPO allotment" on={o.via === 'IPO'} help={J.charges.ipo} onClick={() => set({ via: o.via === 'IPO' ? undefined : 'IPO' })} />}
+            {o.action === 'SELL' && <OnOff label="Buyback" on={o.via === 'BUYBACK'} help={J.charges.buyback} onClick={() => set({ via: o.via === 'BUYBACK' ? undefined : 'BUYBACK' })} />}
           </div>
           <Cell label="Comments" help={J.form.comments}>
             <textarea aria-label="Comments" rows={2} className="input w-full max-w-2xl py-1 text-xs" placeholder="optional" value={o.comments ?? ''} onChange={(e) => set({ comments: e.target.value || null })} />

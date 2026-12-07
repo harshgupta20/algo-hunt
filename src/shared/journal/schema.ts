@@ -20,10 +20,13 @@ function unique<T extends { name: string }>(what: string) {
 }
 
 const item = z.object({ id: z.string().min(1).max(64), name, aliases, archived: z.boolean().default(false) });
+const rupees = z.number().min(0).max(1e6);
+const brokerage = z.object({ pct: z.number().min(0).max(5), max: rupees.nullable(), min: rupees.nullable() });
+const accountCharges = z.object({ delivery: brokerage, intraday: brokerage, dp: rupees, cdsl: rupees, buybackDp: rupees });
 
 export const jrSettingsSchema: z.ZodType<JrSettings> = z.object({
   accounts: z
-    .array(item.extend({ broker: z.string().trim().max(60).nullable().default(null), capital: z.number().min(0).max(1e12).nullable().default(null) }))
+    .array(item.extend({ broker: z.string().trim().max(60).nullable().default(null), capital: z.number().min(0).max(1e12).nullable().default(null), charges: accountCharges.nullable().optional() }))
     .max(JR_LIMITS.accounts)
     .superRefine(unique('accounts')),
   strategies: z.array(item).max(JR_LIMITS.items).superRefine(unique('strategies')),
@@ -58,8 +61,11 @@ export const jrOrderInputSchema: z.ZodType<JrOrderInput> = z
     comments: z.string().trim().max(4000).nullable().transform((s) => s || null),
     listed: z.boolean().optional(),
     counted: z.boolean().optional(),
+    via: z.enum(['IPO', 'BUYBACK']).optional(),
   })
   .superRefine((o, ctx) => {
+    if (o.via === 'IPO' && o.action !== 'BUY') ctx.addIssue({ code: 'custom', path: ['via'], message: 'An IPO allotment is a Buy' });
+    if (o.via === 'BUYBACK' && o.action !== 'SELL') ctx.addIssue({ code: 'custom', path: ['via'], message: 'A buyback is a Sell' });
     if (o.action === 'MOVE') {
       if (o.stopLoss === null && o.target === null) ctx.addIssue({ code: 'custom', path: ['stopLoss'], message: 'Give the new stop-loss or target' });
     } else {

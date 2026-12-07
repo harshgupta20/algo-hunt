@@ -18,6 +18,7 @@ import { jrApi } from './api';
 import { J } from './help';
 import { JR_STATE_KEY, type JournalData } from './useJournal';
 import { StockNamesEditor } from './StockNames';
+import { AccountRates } from './Charges';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -95,7 +96,8 @@ export function Setup({ d }: { d: JournalData }) {
           {draft.accounts.map((a, i) => {
             const up = (p: Partial<typeof a>) => set({ accounts: draft.accounts.map((x, k) => (k === i ? { ...x, ...p } : x)) });
             return (
-              <div key={a.id} className={clsx('grid grid-cols-[minmax(10rem,16rem)_minmax(7rem,10rem)_9rem_auto] items-center gap-2', a.archived && 'opacity-60')}>
+              <div key={a.id} className="flex flex-col gap-1 pb-1.5">
+              <div className={clsx('grid grid-cols-[minmax(10rem,16rem)_minmax(7rem,10rem)_9rem_auto] items-center gap-2', a.archived && 'opacity-60')}>
                 <input aria-label="Account name" className="input py-1 text-xs" value={a.name} onChange={(e) => up({ name: e.target.value })} />
                 <input aria-label="Broker" className="input py-1 text-xs" placeholder="optional" value={a.broker ?? ''} onChange={(e) => up({ broker: e.target.value || null })} />
                 <NumberInput label="Capital" className="input py-1 text-xs tabular-nums" min={0} step={1000} placeholder="₹ in the account" value={a.capital} onChange={(v) => up({ capital: v > 0 ? v : null })} />
@@ -112,6 +114,8 @@ export function Setup({ d }: { d: JournalData }) {
                     </Tooltip>
                   )}
                 </span>
+              </div>
+              <AccountRates broker={a.broker} value={a.charges} onChange={(charges) => up({ charges })} />
               </div>
             );
           })}
@@ -333,7 +337,7 @@ function FormGuide({ settings }: { settings: JrSettings }) {
         <li>
           In the sheet: <span className="font-medium">Share</span> → General access <span className="font-medium">“Anyone with the link”</span> (Viewer) → <span className="font-medium">Copy link</span>.
         </li>
-        <li>Paste it at the top of this page (Paste your Google Sheet link here) → Check the link → Save Setup. New answers appear here within about 15 minutes (or click Read now).</li>
+        <li>Paste it at the top of this page (Paste your Google Sheet link here) → Check the link → Save Setup. New answers appear here when the app starts and once a day (or click Read now to see them at once).</li>
         <li>
           Form <span className="font-medium">Settings → Responses</span>: leave “Limit to 1 response” <span className="font-medium">OFF</span> — else it asks you to sign in and takes only one answer.
         </li>
@@ -587,7 +591,7 @@ function PhoneSteps() {
         <li>
           Open it on the phone. Android (Chrome): <span className="font-medium">⋮ → Add to Home screen</span>. iPhone (Safari): <span className="font-medium">Share → Add to Home Screen</span>.
         </li>
-        <li>After each trade: tap the icon, fill it, Submit. It lands in the sheet at once and here within 15 minutes (while Algo Hunt runs on this computer — it catches up when it starts).</li>
+        <li>After each trade: tap the icon, fill it, Submit. It lands in the sheet at once, and here when Algo Hunt starts and once a day while it runs — click Read now (Setup) to see it at once.</li>
         <li>
           Square off from the phone: Action <span className="font-medium">Sell</span> with all the shares (or a part to book part). New stop-loss: Action <span className="font-medium">Move stop-loss / target</span>.
         </li>

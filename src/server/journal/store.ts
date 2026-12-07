@@ -52,6 +52,7 @@ export function diffFromSheet(sheet: JrOrderInput, next: JrRowEdit): JrRowEdit {
     comments: (a, b) => norm(a) === norm(b),
     listed: (a, b) => (a ?? true) === (b ?? true),
     counted: (a, b) => (a ?? true) === (b ?? true),
+    via: (a, b) => (a ?? null) === (b ?? null),
   };
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(same) as Array<keyof JrOrderInput>) {
@@ -85,6 +86,7 @@ export function orderData(o: JrOrderInput): JrOrderInput {
     // only when not the default (most rows: listed and counted)
     ...(o.listed === false ? { listed: false } : {}),
     ...(o.counted === false ? { counted: false } : {}),
+    ...(o.via ? { via: o.via } : {}),
   };
 }
 
@@ -106,7 +108,8 @@ export function sameOrder(a: JrOrderInput, b: JrOrderInput): boolean {
     a.tags.join('\u0000') === b.tags.join('\u0000') &&
     JSON.stringify(fa) === JSON.stringify(fb) &&
     (a.listed ?? true) === (b.listed ?? true) &&
-    (a.counted ?? true) === (b.counted ?? true)
+    (a.counted ?? true) === (b.counted ?? true) &&
+    (a.via ?? null) === (b.via ?? null)
   );
 }
 

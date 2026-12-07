@@ -28,8 +28,8 @@ stop-loss and target. It can also carry a strategy, setups, your own dropdowns a
 There are two ways to enter rows:
 
 1. **In the app.** Click **Add trade** (top right). Rows entered here can be changed or deleted on the **Rows** tab.
-2. **In a Google Form** (on your phone). The journal reads the Form's responses sheet every 15 minutes while the app
-   runs, or at once when you click **Read now** under **Setup → Paste your Google Sheet link here**.
+2. **In a Google Form** (on your phone). The journal reads the Form's responses sheet when the app starts and once a
+   day while it runs, or at once when you click **Read now** under **Setup → Paste your Google Sheet link here**.
    - Rows added, changed or deleted in the sheet change here too.
    - The app never writes to the sheet. A sheet row can still be corrected in the journal (see "Fixing a wrong
      entry" below). Delete a row in the sheet.
@@ -126,8 +126,8 @@ Every row has two switches. Both are on **Rows** (per row) and on **Holdings** (
    link to yourself (WhatsApp or email).
 2. Open the link on the phone and add it to the home screen. On Android (Chrome): **⋮ → Add to Home screen**. On
    iPhone (Safari): **Share → Add to Home Screen**.
-3. After each trade, fill in the form and Submit. The row is in the sheet at once. It shows in the journal within
-   15 minutes while Algo Hunt runs on the computer, and the journal catches up when the app starts.
+3. After each trade, fill in the form and Submit. The row is in the sheet at once. It shows in the journal when the
+   app starts and once a day while it runs — click **Read now** (Setup) to see it at once.
 4. To square off from the phone, send a **Sell** with all the shares (or a part, to book part of it). For a new
    stop-loss, send **Move stop-loss / target**.
 5. Leave the Form's **Settings → Responses → Limit to 1 response** OFF. Otherwise the form asks you to sign in and
@@ -228,6 +228,39 @@ The period picks what was booked and closed in it. Holdings are always today's.
 **Prices** come from Kite while it is logged in. Otherwise they are the last daily close stored on this computer
 (marked "close"). The page refreshes every minute.
 
+## Charges
+
+Each Buy and Sell's charges are worked out from the rows the way a contract note does, and shown on the **Charges**
+tab: per account and in all, with each rate, the turnover, and the booked P&L after charges. They are also on
+**Closed trades** (Charges and Net P&L per trade), **Rows** (per row; hover for each charge) and as one line under the
+**Overview** cards.
+
+| Charge | Rate | Who sets it |
+| --- | --- | --- |
+| STT | 0.1% of every delivery buy and sell; same-day: 0.025% of the sell. Also on buybacks | same at every broker |
+| Stamp duty | 0.015% of delivery buys; same-day: 0.003% | same at every broker |
+| Exchange transaction charges | NSE 0.00307%, BSE 0.00375% of the order value | same at every broker |
+| SEBI charges | ₹10 per crore | same at every broker |
+| IPFT charges | ₹0 (nothing on the brokers' statements) | same at every broker |
+| GST | 18% of brokerage + exchange + SEBI + IPFT + DP charges | same at every broker |
+| CDSL DP charges | ₹3.50 per stock sold (per stock per day); some accounts pay ₹3.25 | per account |
+| Brokerage | Zerodha: ₹0 delivery, same-day 0.03% up to ₹20. Groww: 0.1% up to ₹20, at least ₹5, per order | per account |
+| Broker's DP charges | Zerodha ₹9.50, Groww ₹16.50 per stock sold | per account |
+| Buyback DP charges | Groww ₹13.50 per buyback (Zerodha: taken as ₹13) | per account |
+
+- **Setup → Accounts** shows each account's brokerage and DP rates. They're filled in from the broker's name (Zerodha,
+  Groww). Click a broker's button or type your own if your plan differs. An account with an unknown broker and no rates
+  gets the statutory charges only (the Charges tab says so).
+- Shares bought and sold the same day in an account are netted as intraday: intraday STT, stamp duty and brokerage, no
+  DP charge.
+- **IPO allotment** (a Buy) costs nothing. **Buyback** (a Sell of shares tendered) pays STT and the buyback DP charge
+  only. Switch them on in Add trade (one-click cards); Rows shows an "IPO" / "buyback" tag.
+- Unlisted shares, rows switched off and stop-loss moves cost nothing.
+- "Booked after charges" = booked in the period − every charge in it, the buys of holdings still open included (as a
+  broker's P&L statement counts them).
+- Checked against a Groww P&L statement (Apr–Dec 2026, ₹50 L turnover): ₹8,882 worked out vs ₹8,910 on the statement.
+  Brokerage matched exactly; the rest is rounding and one DP debit the statement has beyond the sells listed.
+
 ## Tabs
 
 | Tab | What it shows |
@@ -236,6 +269,7 @@ The period picks what was booked and closed in it. Holdings are always today's.
 | **Holdings** | Each position with cost, price, P&L, today, booked part, stop-loss and target with their distance, if-stop-hit, risk now, R and weight; plus where the money is (by sector / strategy / account / setup). CSV |
 | **Closed trades** | P&L, %, R, planned R:R, stop-loss, target and days for each trade. Click a trade for its rows and comments. CSV |
 | **Analysis** | A breakdown by strategy, account, setup, stock, sector, month, holding time or your own dropdowns (win rate, profit factor, avg R, per trade, open money). Also the R spread, and "Plan kept?": stop-loss and target given, losses beyond 1R, winners at target, planned vs done, holding time of winners vs losers, and streaks |
+| **Charges** | Brokerage, DP charges (broker's, CDSL, buyback), and taxes and other charges (STT, exchange, SEBI, stamp duty, IPFT, GST) per account, with each rate, % of turnover, the turnover, booked P&L and booked after charges. CSV |
 | **Rows** | Every row (app or sheet row number), the rows to check, change / delete for app rows. CSV with the Form's columns |
 | **Setup** | Lists, date order, the Form guide, and sheet links (check, read now, last read, skipped rows, columns found) |
 
@@ -243,10 +277,10 @@ The period picks what was booked and closed in it. Holdings are always today's.
 
 | Part | Where |
 | --- | --- |
-| Types, sheet reader, analysis (pure, tested) | `src/shared/journal/` (`types.ts`, `sheet.ts`, `names.ts`, `analyze.ts`, `schema.ts`, `defaults.ts`) |
+| Types, sheet reader, analysis (pure, tested) | `src/shared/journal/` (`types.ts`, `sheet.ts`, `names.ts`, `stocks.ts`, `analyze.ts`, `charges.ts`, `schema.ts`, `defaults.ts`) |
 | Service: lists, app rows, sheet mirroring, prices | `src/server/journal/JournalService.ts`; store (Neon, read once per process, plus memory) in `store.ts` |
 | API | `src/server/api/controllers/journalController.ts`, routes `/api/journal/*` ([api.md](api.md) §4.7) |
-| Background read of the sheets (every minute; each link every 15 min) | `src/server/background.ts` |
+| Background read of the sheets (every minute; each link at start, then once a day) | `src/server/background.ts` |
 | Page | `src/client/journal/` (`JournalHub`, `Overview`, `Holdings`, `ClosedTrades`, `Analysis`, `Rows`, `Setup`, `OrderForm`, `help.ts`) |
 | Tables | `jr_settings`, `jr_orders` (migration 017, [database.md](database.md)) |
 | Tests | `tests/journal/` (sheet reading, trades / R / summaries, sheet mirroring, prices) |

@@ -92,7 +92,7 @@ export async function startBackground(): Promise<void> {
   setTimeout(() => void equityTick(), 45_000).unref();
   setInterval(() => void equityTick(), 60_000).unref();
 
-  // Journal: each Google Sheet link read again every 15 minutes (the check runs every minute; Google only, not the database).
+  // Journal: each Google Sheet link read at start, then once a day (the check runs every minute; Google only, not the database).
   const journalTick = async () => {
     try {
       const { getContext } = await import('./api/context');

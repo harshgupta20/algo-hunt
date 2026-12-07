@@ -1,7 +1,7 @@
 /**
  * The trading journal: the trader's lists (accounts with capital, strategies, setups, own dropdowns), the trades
- * entered in the app, and the Google Form's responses sheet(s) mirrored into it — read every 15 minutes while the
- * app runs (and on "Read now"); only rows that changed are written. Prices for the holdings: Kite's quotes while
+ * entered in the app, and the Google Form's responses sheet(s) mirrored into it — read once a day while the
+ * app runs, when it starts, and on "Read now"; only rows that changed are written. Prices for the holdings: Kite's quotes while
  * it is logged in, else the last close stored on this computer. The figures are worked out on the page.
  */
 import {
@@ -62,8 +62,8 @@ export interface JournalDeps {
   now?: () => number;
 }
 
-/** A sheet is read again after this long (while the app runs). */
-export const SHEET_EVERY_MS = 15 * 60_000;
+/** A sheet is read again after this long while the app runs (user's call, 2026-12-07: once a day is enough; Read now for sooner). */
+export const SHEET_EVERY_MS = 24 * 3600_000;
 const QUOTE_MS = 30_000;
 const KITE_RETRY_MS = 60_000;
 const MAX_CSV = 5_000_000;
@@ -363,7 +363,7 @@ export class JournalService {
     }
   }
 
-  /** The background check (every minute): each switched-on sheet link read again after 15 minutes. */
+  /** The background check (every minute): each switched-on sheet link read when the app starts, then once a day. */
   async tick(): Promise<void> {
     if (this.ticking) return;
     this.ticking = true;

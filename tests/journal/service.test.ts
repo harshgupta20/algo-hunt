@@ -141,7 +141,7 @@ describe('journal service', () => {
     await expect(t.svc.editRows(['nope'], { account: 'x' })).rejects.toThrow(/removed meanwhile/);
   });
 
-  it('reads each switched-on link again after 15 minutes', async () => {
+  it('reads each switched-on link when the app starts, then once a day', async () => {
     const t = setup();
     await t.svc.saveSettings({
       ...defaultJournalSettings(),
@@ -153,10 +153,10 @@ describe('journal service', () => {
     t.setCsv([]);
     await t.svc.tick();
     expect(t.fetches()).toBe(1);
-    t.later(10 * 60_000);
+    t.later(23 * 3600_000);
     await t.svc.tick();
     expect(t.fetches()).toBe(1);
-    t.later(6 * 60_000);
+    t.later(3600_000);
     await t.svc.tick();
     expect(t.fetches()).toBe(2);
   });

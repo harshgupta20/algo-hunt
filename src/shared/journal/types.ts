@@ -19,6 +19,29 @@ export interface JrAccount {
   aliases: string[];
   /** Hidden from the pick lists; its trades still count. */
   archived: boolean;
+  /** Its own brokerage / DP rates (null or absent: its broker's — Zerodha, Groww — see charges.ts). */
+  charges?: JrAccountCharges | null;
+}
+
+/** Brokerage per executed order: `pct` % of the value, at most ₹`max`, at least ₹`min` (null: no cap / floor). */
+export interface JrBrokerage {
+  pct: number;
+  max: number | null;
+  min: number | null;
+}
+
+/** What an account's broker charges (₹ before GST). */
+export interface JrAccountCharges {
+  /** Shares held overnight (delivery). */
+  delivery: JrBrokerage;
+  /** Shares bought and sold the same day. */
+  intraday: JrBrokerage;
+  /** The broker's DP charge per stock sold (once per stock per day). */
+  dp: number;
+  /** The depository's (CDSL) part of it. */
+  cdsl: number;
+  /** Per buyback (shares tendered). */
+  buybackDp: number;
 }
 
 /** A strategy or a setup / tag the trader picks from. */
@@ -103,6 +126,8 @@ export interface JrOrderInput {
   listed?: boolean;
   /** false: left out of every figure (the row stays, listed under "Not counted"). Absent = counted. */
   counted?: boolean;
+  /** Not an exchange order: IPO = shares allotted in an IPO (a Buy); BUYBACK = shares tendered in a buyback (a Sell). */
+  via?: 'IPO' | 'BUYBACK';
 }
 
 export type JrOrderSource = 'APP' | 'SHEET';

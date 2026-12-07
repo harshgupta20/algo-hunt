@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { AlertTriangle, Pencil, Trash2 } from 'lucide-react';
-import { names, type JrCheck, type JrOrder, type JrOrderInput } from '@/shared/journal';
+import { JR_CHARGE_LINES, names, type JrCharges, type JrCheck, type JrOrder, type JrOrderInput } from '@/shared/journal';
 import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { IconButton } from '../components/ui';
@@ -26,7 +26,7 @@ interface Row extends JrOrder {
   checks: JrCheck[];
 }
 
-function columns(fieldNames: string[]): Column<Row>[] {
+function columns(fieldNames: string[], charges: ReadonlyMap<string, JrCharges>): Column<Row>[] {
   return [
     { key: 'count', label: 'Count', help: J.list.count, type: 'enum', value: (r) => (r.counted === false ? 'Not counted' : 'Counted'), order: ['Counted', 'Not counted'] },
     { key: 'date', label: 'Date', help: J.col.date, type: 'date', value: (r) => r.date },
@@ -37,6 +37,7 @@ function columns(fieldNames: string[]): Column<Row>[] {
     { key: 'qty', label: 'Qty', align: 'right', help: J.form.qty, type: 'number', value: (r) => (r.action === 'MOVE' ? null : r.qty) },
     { key: 'price', label: 'Price', align: 'right', help: J.col.price, type: 'number', unit: '₹', value: (r) => (r.action === 'MOVE' ? null : r.price) },
     { key: 'amount', label: 'Amount', align: 'right', help: J.col.amount, type: 'number', unit: '₹', value: (r) => (r.action === 'MOVE' ? null : r.qty * r.price) },
+    { key: 'charges', label: 'Charges', align: 'right', help: J.charges.row, type: 'number', unit: '₹', value: (r) => charges.get(r.id)?.total ?? null },
     { key: 'sl', label: 'Stop-loss', align: 'right', help: J.form.stopLoss, type: 'number', unit: '₹', value: (r) => r.stopLoss },
     { key: 'target', label: 'Target', align: 'right', help: J.form.target, type: 'number', unit: '₹', value: (r) => r.target },
     { key: 'strategy', label: 'Strategy', help: J.col.strategy, type: 'enum', value: (r) => r.strategy },
@@ -76,7 +77,7 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
     [orders, d.view.accounts, nm, sourceName, byOrder],
   );
   const fieldNames = useMemo(() => settings.fields.map((f) => f.name), [settings]);
-  const cols = useMemo(() => columns(fieldNames), [fieldNames]);
+  const cols = useMemo(() => columns(fieldNames, d.charges), [fieldNames, d.charges]);
   const table = useTable(rows, cols, { sort: { key: 'date', desc: true } });
   const [shown, setShown] = useState(300);
   const remove = useMutation({
@@ -151,7 +152,13 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                   <td className={clsx(td, 'font-sans')}>
                     <PickCell kind="account" value={r.accountName} settings={settings} ids={[r.id]} rows={[r]} editor={editor} />
                   </td>
-                  <td className={clsx(td, 'font-sans font-medium', r.action === 'BUY' ? 'text-bull' : r.action === 'SELL' ? 'text-bear' : 'text-slate-300')}>{ACTION[r.action]}</td>
+                  <td className={clsx(td, 'font-sans font-medium', r.action === 'BUY' ? 'text-bull' : r.action === 'SELL' ? 'text-bear' : 'text-slate-300')}>{ACTION[r.action]}
+                    {r.via && (
+                      <Tooltip content={r.via === 'IPO' ? J.charges.ipo : J.charges.buyback}>
+                        <span className="ml-1 rounded border border-ink-600 px-1 text-[9px] font-normal text-slate-400">{r.via === 'IPO' ? 'IPO' : 'buyback'}</span>
+                      </Tooltip>
+                    )}
+                  </td>
                   <td className={clsx(td, 'font-sans font-medium text-slate-200')}>{r.symbol}</td>
                   <td className={clsx(td, 'font-sans')}>
                     <ListedCell listed={r.listed !== false} ids={[r.id]} editor={editor} />
@@ -159,6 +166,9 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                   <td className={clsx(td, 'text-right text-slate-200')}>{r.action === 'MOVE' ? '' : num(r.qty, 0)}</td>
                   <td className={clsx(td, 'text-right text-slate-300')}>{r.action === 'MOVE' ? '' : num(r.price)}</td>
                   <td className={clsx(td, 'text-right text-slate-400')}>{r.action === 'MOVE' ? '' : inr(r.qty * r.price, 0)}</td>
+                  <td className={clsx(td, 'text-right text-slate-400')}>
+                    <RowCharges c={d.charges.get(r.id)} />
+                  </td>
                   <td className={clsx(td, 'text-right text-slate-400')}>{num(r.stopLoss)}</td>
                   <td className={clsx(td, 'text-right text-slate-400')}>{num(r.target)}</td>
                   <td className={clsx(td, 'font-sans')}>
@@ -250,5 +260,18 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
         </div>
       </section>
     </div>
+  );
+}
+
+const LINE_LABEL: Record<(typeof JR_CHARGE_LINES)[number], string> = { brokerage: 'Brokerage', dp: 'Broker DP', cdsl: 'CDSL DP', buybackDp: 'Buyback DP', stt: 'STT', exchange: 'Exchange', sebi: 'SEBI', stamp: 'Stamp duty', ipft: 'IPFT', gst: 'GST' };
+
+/** A row's charges, each one in the tooltip. */
+function RowCharges({ c }: { c: JrCharges | undefined }) {
+  if (!c) return <span className="text-slate-600">—</span>;
+  const parts = JR_CHARGE_LINES.filter((k) => c[k] > 0).map((k) => `${LINE_LABEL[k]} ₹${c[k].toFixed(2)}`);
+  return (
+    <Tooltip content={{ ...J.charges.row, note: parts.join(' · ') || 'Nothing (an IPO allotment).' }}>
+      <span>{inr(c.total, 2)}</span>
+    </Tooltip>
   );
 }

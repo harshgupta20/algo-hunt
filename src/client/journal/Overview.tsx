@@ -13,6 +13,7 @@ import { inr, num, pct, pnlClass, shortDate } from '../equity/format';
 import { J } from './help';
 import { Heads, Pnl, rText, signed, td } from './parts';
 import type { JournalData } from './useJournal';
+import { useChargesView } from './Charges';
 
 interface AccountRow {
   name: string;
@@ -64,8 +65,9 @@ const MONTH_COLS: Column<MonthRow>[] = [
 
 const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-export function Overview({ d, onAccount, onAdd, onSetup }: { d: JournalData; onAccount: (name: string) => void; onAdd: () => void; onSetup: () => void }) {
+export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: JournalData; onAccount: (name: string) => void; onAdd: () => void; onSetup: () => void; onCharges: () => void }) {
   const { summary: s, shown, view, settings, capitals } = d;
+  const charges = useChargesView(d);
   const open = useMemo(() => shown.filter((p) => p.open), [shown]);
 
   const accountRows = useMemo(() => {
@@ -145,6 +147,26 @@ export function Overview({ d, onAccount, onAdd, onSetup }: { d: JournalData; onA
           help={{ ...J.stat.winRate, note: `${J.stat.profitFactor.title}: ${J.stat.profitFactor.body} ${J.stat.avgR.title}: ${J.stat.avgR.body}` }}
         />
       </div>
+      {charges.total.charges.total > 0 && (
+        <p className="-mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
+          <Tooltip content={J.charges.overview}>
+            <span>
+              Charges {inr(charges.total.charges.total, 0)} ({num((charges.total.charges.total / (charges.total.charges.turnover || 1)) * 100, 3)}% of the turnover)
+            </span>
+          </Tooltip>
+          <span>·</span>
+          <Tooltip content={J.charges.after}>
+            <span>
+              booked after charges <Pnl v={charges.total.booked - charges.total.charges.total} />
+            </span>
+          </Tooltip>
+          <Tooltip content={{ title: 'Charges tab', body: 'Brokerage, DP charges, taxes and other charges per account, with each rate.' }}>
+            <button type="button" className="text-accent-soft hover:underline" onClick={onCharges}>
+              Breakdown →
+            </button>
+          </Tooltip>
+        </p>
+      )}
 
       <section className="card overflow-hidden">
         <div className="flex items-center gap-2 px-4 pt-3 pb-2">
@@ -323,7 +345,7 @@ function GetStarted({ onAdd, onSetup, linked }: { onAdd: () => void; onSetup: ()
             <Smartphone className="h-4 w-4 text-accent" /> From your phone (Google Form)
           </div>
           <p className="mb-2 text-[11px] text-slate-400">
-            Make the Google Form once, open it on your phone from the home screen, and paste its responses sheet’s link in Setup — new rows show up here within 15 minutes.
+            Make the Google Form once, open it on your phone from the home screen, and paste its responses sheet’s link in Setup — new rows show up here when the app starts and once a day (or click Read now in Setup).
           </p>
           <Tooltip content={{ title: 'Google Form and sheet link', body: 'Setup → “Paste your Google Sheet link here”: the steps for the form, the phone shortcut and where the link goes.' }}>
             <button type="button" className="btn-ghost inline-flex items-center gap-1.5 whitespace-nowrap py-1 text-xs" onClick={onSetup}>

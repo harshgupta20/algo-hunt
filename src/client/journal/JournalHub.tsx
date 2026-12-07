@@ -1,13 +1,13 @@
 'use client';
 
 /**
- * The Journal: your own trades across accounts — Overview · Holdings · Closed trades · Analysis · Rows · Setup
+ * The Journal: your own trades across accounts — Overview · Holdings · Closed trades · Analysis · Charges · Rows · Setup
  * (?tab=). The filters (accounts, strategy, setup, period) apply to every tab; the figures are worked out here.
  */
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import clsx from 'clsx';
-import { AlertTriangle, BarChart3, Briefcase, ListOrdered, NotebookPen, Plus, RefreshCw, Settings2, Wallet, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Briefcase, ListOrdered, NotebookPen, Plus, Receipt, RefreshCw, Settings2, Wallet, X } from 'lucide-react';
 import { NO_STRATEGY, NO_TAG, type JrOrder, type JrOrderInput } from '@/shared/journal';
 import { QuickPeriods } from '../components/QuickPeriods';
 import { QUICK_PERIODS } from '../components/periods';
@@ -22,6 +22,7 @@ import { Holdings } from './Holdings';
 import { ClosedTrades } from './ClosedTrades';
 import { Analysis } from './Analysis';
 import { Rows } from './Rows';
+import { Charges } from './Charges';
 import { Setup } from './Setup';
 
 const TABS = [
@@ -29,6 +30,7 @@ const TABS = [
   { value: 'holdings' as const, label: 'Holdings', icon: Briefcase, help: J.tabs.holdings },
   { value: 'trades' as const, label: 'Closed trades', icon: NotebookPen, help: J.tabs.trades },
   { value: 'analysis' as const, label: 'Analysis', icon: BarChart3, help: J.tabs.analysis },
+  { value: 'charges' as const, label: 'Charges', icon: Receipt, help: J.tabs.charges },
   { value: 'rows' as const, label: 'Rows', icon: ListOrdered, help: J.tabs.rows },
   { value: 'setup' as const, label: 'Setup', icon: Settings2, help: J.tabs.setup },
 ];
@@ -102,10 +104,11 @@ export function JournalHub() {
           <div className="mb-5">
             <Tabs value={tab} onChange={go} items={TABS} />
           </div>
-          {tab === 'overview' && <Overview d={d} onAccount={(a) => d.setView({ ...d.view, accounts: [a] })} onAdd={() => openForm({ order: null })} onSetup={() => go('setup')} />}
+          {tab === 'overview' && <Overview d={d} onAccount={(a) => d.setView({ ...d.view, accounts: [a] })} onAdd={() => openForm({ order: null })} onSetup={() => go('setup')} onCharges={() => go('charges')} />}
           {tab === 'holdings' && <Holdings d={d} onTrade={onTrade} />}
           {tab === 'trades' && <ClosedTrades d={d} onEdit={(o) => openForm({ order: o })} />}
           {tab === 'analysis' && <Analysis d={d} />}
+          {tab === 'charges' && <Charges d={d} onSetup={() => go('setup')} />}
           {tab === 'rows' && <Rows d={d} onEdit={(o) => openForm({ order: o })} onTrade={onTrade} />}
           {tab === 'setup' && <Setup d={d} />}
         </>

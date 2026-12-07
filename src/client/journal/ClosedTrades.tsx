@@ -1,7 +1,7 @@
 'use client';
 
 /** Closed trades in the period: P&L, %, R, the plan (stop-loss, target, reward : risk), days held — click one for its rows. */
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { MessageSquare, Pencil, X } from 'lucide-react';
 import { closedIn, type JrPosition } from '@/shared/journal';
@@ -13,11 +13,12 @@ import { J } from './help';
 import { CsvButton, Heads, Pnl, rText, rr, td } from './parts';
 import type { JournalData } from './useJournal';
 import { PickCell, sheetChanges, useRowEdit } from './edit';
+import { chargesOfRows } from './Charges';
 import type { JrOrder, JrSettings } from '@/shared/journal';
 
 const OUTCOME = { WIN: 'Won', LOSS: 'Lost', FLAT: 'Flat', OPEN: 'Open' } as const;
 
-function columns(fieldNames: string[]): Column<JrPosition>[] {
+function columns(fieldNames: string[], chargeOf: (p: JrPosition) => number): Column<JrPosition>[] {
   return [
     {
       key: 'stock',
@@ -38,6 +39,8 @@ function columns(fieldNames: string[]): Column<JrPosition>[] {
     { key: 'sell', label: 'Avg sell', align: 'right', help: J.col.avgSell, type: 'number', unit: '₹', value: (p) => p.avgExit },
     { key: 'pnl', label: 'P&L', align: 'right', help: J.col.pnl, type: 'number', unit: '₹', signed: true, value: (p) => p.pnl },
     { key: 'pct', label: '%', align: 'right', help: J.col.pnl, type: 'number', unit: '%', signed: true, value: (p) => p.pnlPct },
+    { key: 'charges', label: 'Charges', align: 'right', help: J.charges.trade, type: 'number', unit: '₹', value: chargeOf },
+    { key: 'net', label: 'Net P&L', align: 'right', help: J.charges.net, type: 'number', unit: '₹', signed: true, value: (p) => p.pnl - chargeOf(p) },
     { key: 'r', label: 'R', align: 'right', help: J.col.r, type: 'number', signed: true, value: (p) => p.r },
     { key: 'plan', label: 'Planned R:R', align: 'right', help: J.col.plannedRR, type: 'number', value: (p) => p.plannedRR },
     { key: 'stop', label: 'Stop-loss', align: 'right', help: J.col.firstStop, type: 'number', unit: '₹', value: (p) => p.firstStop },
@@ -59,19 +62,21 @@ export function ClosedTrades({ d, onEdit }: { d: JournalData; onEdit: (o: JrOrde
   const closed = useMemo(() => closedIn(d.shown, d.view), [d.shown, d.view]);
   const offClosed = useMemo(() => closedIn(d.offShown, d.view).length, [d.offShown, d.view]);
   const fieldNames = useMemo(() => d.settings?.fields.map((f) => f.name) ?? [], [d.settings]);
-  const cols = useMemo(() => columns(fieldNames), [fieldNames]);
+  const chargeOf = useCallback((p: JrPosition) => chargesOfRows(p.orderIds, d.charges), [d.charges]);
+  const cols = useMemo(() => columns(fieldNames, chargeOf), [fieldNames, chargeOf]);
   const table = useTable(closed, cols, { sort: { key: 'sold', desc: true } });
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState(200);
   const orders = d.ordersById;
   const editor = useRowEdit(d.settings);
   const total = table.rows.reduce((s, p) => s + p.pnl, 0);
+  const totalCharges = table.rows.reduce((s, p) => s + chargeOf(p), 0);
 
   const csv = () =>
     downloadCsv(
       'journal-closed-trades.csv',
-      ['Stock', 'Sector', 'Account', 'Strategy', 'Setups', 'Bought', 'Sold', 'Days', 'Shares', 'Avg buy', 'Avg sell', 'P&L', 'P&L %', 'R', 'Planned R:R', 'Stop-loss', 'Target', 'Result', ...fieldNames, 'Comments'],
-      table.rows.map((p) => [p.symbol, p.sector ?? '', p.account, p.strategy ?? '', p.tags.join(', '), p.openDate, p.closeDate ?? '', p.days, p.maxQty, p.avgEntry, p.avgExit ?? '', p.pnl, p.pnlPct ?? '', p.r ?? '', p.plannedRR ?? '', p.firstStop ?? '', p.firstTarget ?? '', OUTCOME[p.outcome], ...fieldNames.map((f) => p.fields[f] ?? ''), p.comments.map((c) => c.text).join(' | ')]),
+      ['Stock', 'Sector', 'Account', 'Strategy', 'Setups', 'Bought', 'Sold', 'Days', 'Shares', 'Avg buy', 'Avg sell', 'P&L', 'P&L %', 'Charges', 'Net P&L', 'R', 'Planned R:R', 'Stop-loss', 'Target', 'Result', ...fieldNames, 'Comments'],
+      table.rows.map((p) => [p.symbol, p.sector ?? '', p.account, p.strategy ?? '', p.tags.join(', '), p.openDate, p.closeDate ?? '', p.days, p.maxQty, p.avgEntry, p.avgExit ?? '', p.pnl, p.pnlPct ?? '', chargeOf(p).toFixed(2), (p.pnl - chargeOf(p)).toFixed(2), p.r ?? '', p.plannedRR ?? '', p.firstStop ?? '', p.firstTarget ?? '', OUTCOME[p.outcome], ...fieldNames.map((f) => p.fields[f] ?? ''), p.comments.map((c) => c.text).join(' | ')]),
     );
 
   return (
@@ -81,6 +86,11 @@ export function ClosedTrades({ d, onEdit }: { d: JournalData; onEdit: (o: JrOrde
         <InfoTip content={J.tabs.trades} />
         <span className="text-xs text-slate-400">
           {table.rows.length} trade{table.rows.length === 1 ? '' : 's'} · <span className={pnlClass(total)}>{total >= 0 ? '+' : ''}{inr(total, 0)}</span>
+          {totalCharges > 0 && (
+            <>
+              {' '}· charges {inr(totalCharges, 0)} · net <span className={pnlClass(total - totalCharges)}>{total - totalCharges >= 0 ? '+' : ''}{inr(total - totalCharges, 0)}</span>
+            </>
+          )}
           {d.view.from || d.view.to ? ` · closed ${d.view.from ? shortDate(d.view.from) : 'from the start'} → ${d.view.to ? shortDate(d.view.to) : 'today'}` : ''}
         </span>
         {offClosed > 0 && (
@@ -103,7 +113,7 @@ export function ClosedTrades({ d, onEdit }: { d: JournalData; onEdit: (o: JrOrde
           <tbody className="divide-y divide-ink-700/50">
             <NoMatchRow table={table} colSpan={cols.length} />
             {table.rows.slice(0, shown).map((p) => (
-              <TradeRow key={p.key} p={p} cols={cols.length} on={open === p.key} onClick={() => setOpen(open === p.key ? null : p.key)} orders={orders} settings={d.settings!} editor={editor} onEdit={onEdit} />
+              <TradeRow key={p.key} p={p} charge={chargeOf(p)} cols={cols.length} on={open === p.key} onClick={() => setOpen(open === p.key ? null : p.key)} orders={orders} settings={d.settings!} editor={editor} onEdit={onEdit} />
             ))}
             {!closed.length && (
               <tr>
@@ -128,7 +138,7 @@ export function ClosedTrades({ d, onEdit }: { d: JournalData; onEdit: (o: JrOrde
   );
 }
 
-function TradeRow({ p, cols, on, onClick, orders, settings, editor, onEdit }: { p: JrPosition; cols: number; on: boolean; onClick: () => void; orders: Map<string, JrOrder>; settings: JrSettings; editor: ReturnType<typeof useRowEdit>; onEdit: (o: JrOrder) => void }) {
+function TradeRow({ p, charge, cols, on, onClick, orders, settings, editor, onEdit }: { p: JrPosition; charge: number; cols: number; on: boolean; onClick: () => void; orders: Map<string, JrOrder>; settings: JrSettings; editor: ReturnType<typeof useRowEdit>; onEdit: (o: JrOrder) => void }) {
   const rows = p.orderIds.map((id) => orders.get(id));
   return (
     <>
@@ -160,6 +170,10 @@ function TradeRow({ p, cols, on, onClick, orders, settings, editor, onEdit }: { 
           <Pnl v={p.pnl} />
         </td>
         <td className={clsx(td, 'text-right', pnlClass(p.pnlPct))}>{pct(p.pnlPct, 1)}</td>
+        <td className={clsx(td, 'text-right text-slate-400')}>{inr(charge, 2)}</td>
+        <td className={clsx(td, 'text-right')}>
+          <Pnl v={p.pnl - charge} />
+        </td>
         <td className={clsx(td, 'text-right font-semibold', pnlClass(p.r))}>{rText(p.r)}</td>
         <td className={clsx(td, 'text-right text-slate-300')}>{rr(p.plannedRR)}</td>
         <td className={clsx(td, 'text-right text-slate-400')}>{p.firstStop === null ? <span className="text-warn">none</span> : num(p.firstStop)}</td>

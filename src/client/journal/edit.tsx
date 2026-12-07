@@ -51,6 +51,7 @@ const LABEL: Record<keyof JrOrderInput, string> = {
   comments: 'Comments',
   listed: 'Listed',
   counted: 'Counted',
+  via: 'Order type',
 };
 const show = (v: unknown): string =>
   v === null || v === undefined || v === '' ? '—' : Array.isArray(v) ? v.join(', ') || '—' : typeof v === 'object' ? Object.entries(v as Record<string, string>).map(([k, x]) => `${k}: ${x}`).join(', ') || '—' : String(v);
@@ -58,7 +59,7 @@ const show = (v: unknown): string =>
 /** A sheet row changed here: each change as "Qty 10 → 12" (the sheet's value → the journal's). */
 export function sheetChanges(o: JrOrder): string[] {
   if (!o.edited || !o.sheet) return [];
-  const value = (k: keyof JrOrderInput, v: unknown) => (k === 'listed' ? ((v ?? true) ? 'listed' : 'unlisted') : k === 'counted' ? ((v ?? true) ? 'on' : 'off') : show(v));
+  const value = (k: keyof JrOrderInput, v: unknown) => (k === 'listed' ? ((v ?? true) ? 'listed' : 'unlisted') : k === 'counted' ? ((v ?? true) ? 'on' : 'off') : k === 'via' ? (v === 'IPO' ? 'IPO allotment' : v === 'BUYBACK' ? 'buyback' : 'exchange') : show(v));
   return (Object.keys(o.edited) as Array<keyof JrOrderInput>).filter((k) => k in LABEL).map((k) => `${LABEL[k]} ${value(k, o.sheet![k])} → ${value(k, o[k])}`);
 }
 
