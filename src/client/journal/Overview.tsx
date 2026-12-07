@@ -4,16 +4,16 @@
 import { useMemo } from 'react';
 import clsx from 'clsx';
 import { FileSpreadsheet, Plus, Smartphone } from 'lucide-react';
-import { ALL_TIME, bookedCurve, bookedIn, monthly, stats, type JrPosition } from '@/shared/journal';
+import { ALL_TIME, bookedCurve, bookedIn, chargesOfIds, monthly, stats, type JrPosition } from '@/shared/journal';
 import { useTable, FilterSummary, NoMatchRow, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { StatCard } from '../components/ui';
 import { CurveCharts, compactInr } from '../equity/backtest/charts';
-import { inr, num, pct, pnlClass, shortDate } from '../equity/format';
+import { inr, num, pct, pnlClass, rupees, shortDate } from '../equity/format';
 import { J } from './help';
 import { Heads, Pnl, rText, signed, td } from './parts';
 import type { JournalData } from './useJournal';
-import { useChargesView } from './Charges';
+import { NetProfit } from './NetProfit';
 
 interface AccountRow {
   name: string;
@@ -67,7 +67,6 @@ const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateStri
 
 export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: JournalData; onAccount: (name: string) => void; onAdd: () => void; onSetup: () => void; onCharges: () => void }) {
   const { summary: s, shown, view, settings, capitals } = d;
-  const charges = useChargesView(d);
   const open = useMemo(() => shown.filter((p) => p.open), [shown]);
 
   const accountRows = useMemo(() => {
@@ -91,14 +90,14 @@ export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: Journ
         returnPct: capital ? ((booked + unrealized) / capital) * 100 : null,
         invested,
         deployedPct: capital ? (invested / capital) * 100 : null,
-        cash: capital ? capital + bookedIn(list, ALL_TIME) - invested : null,
+        cash: capital ? capital + bookedIn(list, ALL_TIME) - list.reduce((x, p) => x + chargesOfIds(p.orderIds, d.charges), 0) - invested : null,
         open: op.length,
         openRisk: op.reduce((x, p) => x + (p.riskNow ?? 0), 0),
         closed: closed.trades,
         winRate: closed.winRate,
       };
     });
-  }, [view, d.accounts, shown, settings]);
+  }, [view, d.accounts, shown, settings, d.charges]);
   const accT = useTable(accountRows, ACCOUNT_COLS);
 
   const months = useMemo(() => monthly(shown, view).map((m): MonthRow => ({ ...m, pctOfCapital: s.capital ? (m.pnl / s.capital) * 100 : null })), [shown, view, s.capital]);
@@ -131,13 +130,13 @@ export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: Journ
     <div className="flex flex-col gap-4">
       {!d.state.data?.orders.length && <GetStarted onAdd={onAdd} onSetup={onSetup} linked={(settings?.sources.length ?? 0) > 0} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <StatCard label="Capital" value={s.capital ? compactInr(s.capital) : '—'} hint={s.capitalMissing.length ? `No capital set: ${s.capitalMissing.join(', ')}` : `${(view.accounts ?? d.accounts).length} account${(view.accounts ?? d.accounts).length === 1 ? '' : 's'}`} help={J.stat.capital} />
+        <StatCard label="Capital" value={s.capital ? rupees(s.capital) : '—'} hint={s.capitalMissing.length ? `No capital set: ${s.capitalMissing.join(', ')}` : `${(view.accounts ?? d.accounts).length} account${(view.accounts ?? d.accounts).length === 1 ? '' : 's'}`} help={J.stat.capital} />
         <StatCard label="Total P&L" value={<Pnl v={s.total} />} hint={s.returnPct !== null ? `${pct(s.returnPct, 2)} on capital` : 'Set the capital in Setup for %'} tone={s.total > 0 ? 'bull' : s.total < 0 ? 'bear' : undefined} help={J.stat.total} />
         <StatCard label="Booked" value={<Pnl v={s.booked} />} hint={s.bookedPct !== null ? `${pct(s.bookedPct, 2)} · ${closedShown} closed trade${closedShown === 1 ? '' : 's'}` : `${closedShown} closed trades`} help={J.stat.booked} />
         <StatCard label="Open P&L" value={<Pnl v={s.unrealized} />} hint={`${s.open} position${s.open === 1 ? '' : 's'}${s.noPrice ? ` · ${s.noPrice} without a price` : ''}`} help={J.stat.open} />
         <StatCard label="Today" value={s.dayChange === null ? '—' : <Pnl v={s.dayChange} />} hint={d.quotes.data?.some((q) => q.from === 'KITE') ? 'Kite prices' : 'Last stored closes — log in to Kite for live prices'} help={J.stat.today} />
-        <StatCard label="Money in trades" value={compactInr(s.invested)} hint={s.deployedPct !== null ? `${num(s.deployedPct, 1)}% of capital · worth ${compactInr(s.value)}` : `worth ${compactInr(s.value)}`} help={J.stat.invested} />
-        <StatCard label="Free cash" value={s.cash === null ? '—' : compactInr(s.cash)} hint={s.capital ? `${num((s.cash! / s.capital) * 100, 1)}% of capital` : undefined} help={J.stat.cash} />
+        <StatCard label="Money in trades" value={rupees(s.invested)} hint={s.deployedPct !== null ? `${num(s.deployedPct, 2)}% of capital · worth ${rupees(s.value)} today` : `worth ${rupees(s.value)} today`} help={J.stat.invested} />
+        <StatCard label="Free cash" value={s.cash === null ? '—' : rupees(s.cash)} hint={s.capital ? `${num((s.cash! / s.capital) * 100, 2)}% of capital · after ${rupees(d.chargesAll)} charges` : undefined} help={J.stat.cash} />
         <StatCard label="Open risk" value={compactInr(s.openRisk)} hint={`${s.openRiskPct !== null ? `${num(s.openRiskPct, 2)}% of capital` : ''}${s.noStop ? `${s.openRiskPct !== null ? ' · ' : ''}${s.noStop} without a stop-loss` : ''}` || undefined} help={J.stat.risk} />
         <StatCard label="If all stops hit" value={<Pnl v={s.atStop} />} hint="the holdings’ P&L at their stop-losses" help={J.stat.atStop} />
         <StatCard
@@ -147,26 +146,7 @@ export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: Journ
           help={{ ...J.stat.winRate, note: `${J.stat.profitFactor.title}: ${J.stat.profitFactor.body} ${J.stat.avgR.title}: ${J.stat.avgR.body}` }}
         />
       </div>
-      {charges.total.charges.total > 0 && (
-        <p className="-mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-400">
-          <Tooltip content={J.charges.overview}>
-            <span>
-              Charges {inr(charges.total.charges.total, 0)} ({num((charges.total.charges.total / (charges.total.charges.turnover || 1)) * 100, 3)}% of the turnover)
-            </span>
-          </Tooltip>
-          <span>·</span>
-          <Tooltip content={J.charges.after}>
-            <span>
-              booked after charges <Pnl v={charges.total.booked - charges.total.charges.total} />
-            </span>
-          </Tooltip>
-          <Tooltip content={{ title: 'Charges tab', body: 'Brokerage, DP charges, taxes and other charges per account, with each rate.' }}>
-            <button type="button" className="text-accent-soft hover:underline" onClick={onCharges}>
-              Breakdown →
-            </button>
-          </Tooltip>
-        </p>
-      )}
+      <NetProfit d={d} onCharges={onCharges} />
 
       <section className="card overflow-hidden">
         <div className="flex items-center gap-2 px-4 pt-3 pb-2">
@@ -191,7 +171,7 @@ export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: Journ
                         </span>
                       </Tooltip>
                     </td>
-                    <td className={clsx(td, 'text-right text-slate-300')}>{r.capital ? inr(r.capital, 0) : <span className="text-warn">not set</span>}</td>
+                    <td className={clsx(td, 'text-right text-slate-300')}>{r.capital ? rupees(r.capital) : <span className="text-warn">not set</span>}</td>
                     <td className={clsx(td, 'text-right')}>
                       <Pnl v={r.booked} />
                     </td>
@@ -203,10 +183,10 @@ export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: Journ
                     </td>
                     <td className={clsx(td, 'text-right font-semibold', pnlClass(r.returnPct))}>{pct(r.returnPct, 2)}</td>
                     <td className={clsx(td, 'text-right text-slate-300')}>
-                      {inr(r.invested, 0)}
+                      {rupees(r.invested)}
                       {r.deployedPct !== null && <span className="ml-1 text-[10px] text-slate-500">{num(r.deployedPct, 0)}%</span>}
                     </td>
-                    <td className={clsx(td, 'text-right text-slate-300')}>{r.cash === null ? '—' : inr(r.cash, 0)}</td>
+                    <td className={clsx(td, 'text-right text-slate-300')}>{r.cash === null ? '—' : rupees(r.cash)}</td>
                     <td className={clsx(td, 'text-right text-slate-300')}>{r.open}</td>
                     <td className={clsx(td, 'text-right text-slate-300')}>
                       {inr(r.openRisk, 0)}

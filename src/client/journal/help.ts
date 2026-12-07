@@ -53,7 +53,7 @@ export const J = {
     open: { title: 'Open P&L', body: 'What the shares you hold are up or down: (today’s price − what they cost) × shares.' } satisfies H,
     today: { title: 'Today', body: 'How much the holdings moved today (price − yesterday’s close).' } satisfies H,
     invested: { title: 'Money in trades', body: 'What the shares you hold cost. % = of the capital.' } satisfies H,
-    cash: { title: 'Free cash', body: 'Capital + everything booked so far − money in trades: what’s left to trade with.', note: 'Without money added or taken out — change the capital in Setup when you do.' } satisfies H,
+    cash: { title: 'Free cash', body: 'Capital + everything booked so far − every charge paid − money in trades: what’s left to trade with.', note: 'Without money added or taken out — change the capital in Setup when you do.' } satisfies H,
     risk: { title: 'Open risk', body: 'What you’d lose from today’s prices if every stop-loss were hit. % = of the capital.', note: 'Holdings without a stop-loss aren’t in it — they are counted separately.' } satisfies H,
     atStop: { title: 'P&L if all stops hit', body: 'What the holdings would show if every stop-loss were hit: negative = a loss; positive = profit already locked in by trailing stops.' } satisfies H,
     positions: { title: 'Open positions', body: 'Stocks held now (per account).' } satisfies H,
@@ -132,6 +132,19 @@ export const J = {
   edit: {
     account: { title: 'Account', body: 'Pick another account to move this to it — or “+ New account…” to add one to your list.', note: 'Click to change.' } satisfies H,
     strategy: { title: 'Strategy', body: 'Pick another strategy — or “+ New strategy…” to add one to your list.', note: 'Click to change.' } satisfies H,
+  },
+
+  net: {
+    section: { title: 'Closed trades: gross → charges → net', body: 'The profit of the trades closed in the period before charges (gross), what their buys and sells cost (brokerage, DP, STT, exchange, SEBI, stamp duty, GST), and what’s left (net) — in ₹ and as % return.', note: 'Switch the % between your capital and the money put in those trades.' } satisfies H,
+    trades: { title: 'Closed', body: 'Trades closed (all sold) in the period.' } satisfies H,
+    putIn: { title: 'Money put in', body: 'What the closed trades’ buys cost in all — the money that made the profit.' } satisfies H,
+    gross: { title: 'Gross profit', body: 'The closed trades’ P&L before charges: what they were sold for − what they were bought for.' } satisfies H,
+    charges: { title: 'Charges', body: 'What the closed trades’ buys and sells cost: brokerage, DP charges, STT, exchange, SEBI, stamp duty and GST.' } satisfies H,
+    net: { title: 'Net profit after charges', body: 'Gross profit − charges: what the closed trades really made.' } satisfies H,
+    pct: { title: '% return', body: 'The amount ÷ the capital (or ÷ the money put in the trades — switch above).' } satisfies H,
+    onCapital: { title: '% on capital', body: 'Gross, charges and net as % of the accounts’ capital (Setup).' } satisfies H,
+    onPutIn: { title: '% on money put in', body: 'Gross, charges and net as % of what the closed trades’ buys cost — the return on the money actually used.' } satisfies H,
+    openCharges: { title: 'Charges on holdings still open', body: 'Their buys’ STT, stamp duty, exchange charges … are already paid (and taken from the free cash); they count in a trade’s net profit when it’s sold.' } satisfies H,
   },
 
   charges: {

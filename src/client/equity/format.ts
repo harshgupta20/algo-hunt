@@ -4,6 +4,11 @@ export const inr = (n: number | null | undefined, digits = 2) => {
   if (n === null || n === undefined || !Number.isFinite(n)) return '—';
   return `₹${Math.abs(n) < 1e-9 ? '0' : n.toLocaleString('en-IN', { maximumFractionDigits: digits })}`.replace('₹-', '−₹');
 };
+/** Exact rupees and paise: "₹7,467.20". */
+export const rupees = (n: number | null | undefined) => {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '—';
+  return `₹${Math.abs(n) < 0.005 ? '0.00' : n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.replace('₹-', '−₹');
+};
 export const signedInr = (n: number, digits = 0) => (n > 0 ? `+${inr(n, digits)}` : n < 0 ? `−${inr(-n, digits)}` : '₹0');
 /** Profit up (green) / loss down (red) / flat. */
 export const pnlClass = (n: number | null | undefined) => (n === null || n === undefined || Math.abs(n) < 0.005 ? 'text-slate-400' : n > 0 ? 'text-bull' : 'text-bear');

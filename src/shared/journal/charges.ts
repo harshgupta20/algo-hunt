@@ -20,6 +20,7 @@
  */
 import type { JrAccount, JrAccountCharges, JrBrokerage, JrOrderInput, JrSettings } from './types';
 import { names } from './names';
+import type { JrPosition } from './analyze';
 
 export const JR_STATUTORY = {
   sttDelivery: 0.001,
@@ -167,4 +168,31 @@ export function chargesOf(rows: readonly Row[], settings: Pick<JrSettings, 'acco
     }
   }
   return out;
+}
+
+/** The charges of these rows, ₹ (rows without any: 0). */
+export const chargesOfIds = (ids: readonly string[], m: ReadonlyMap<string, JrCharges>) => ids.reduce((s, id) => s + (m.get(id)?.total ?? 0), 0);
+
+/** Closed trades: gross profit, what their buys and sells cost, net — and the money put in them. */
+export interface JrNet {
+  trades: number;
+  /** Σ the trades' P&L before charges. */
+  gross: number;
+  /** Σ the charges of every buy and sell of them. */
+  charges: number;
+  net: number;
+  /** Σ the money put in them (their buys). */
+  putIn: number;
+}
+
+export function netOf(trades: ReadonlyArray<Pick<JrPosition, 'pnl' | 'entryValue' | 'orderIds'>>, m: ReadonlyMap<string, JrCharges>): JrNet {
+  let gross = 0;
+  let charges = 0;
+  let putIn = 0;
+  for (const t of trades) {
+    gross += t.pnl;
+    charges += chargesOfIds(t.orderIds, m);
+    putIn += t.entryValue;
+  }
+  return { trades: trades.length, gross, charges, net: gross - charges, putIn };
 }

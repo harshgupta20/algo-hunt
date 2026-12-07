@@ -4,7 +4,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { MessageSquare, Pencil, X } from 'lucide-react';
-import { closedIn, type JrPosition } from '@/shared/journal';
+import { chargesOfIds, closedIn, type JrPosition } from '@/shared/journal';
 import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { IconButton } from '../components/ui';
@@ -13,7 +13,6 @@ import { J } from './help';
 import { CsvButton, Heads, Pnl, rText, rr, td } from './parts';
 import type { JournalData } from './useJournal';
 import { PickCell, sheetChanges, useRowEdit } from './edit';
-import { chargesOfRows } from './Charges';
 import type { JrOrder, JrSettings } from '@/shared/journal';
 
 const OUTCOME = { WIN: 'Won', LOSS: 'Lost', FLAT: 'Flat', OPEN: 'Open' } as const;
@@ -62,7 +61,7 @@ export function ClosedTrades({ d, onEdit }: { d: JournalData; onEdit: (o: JrOrde
   const closed = useMemo(() => closedIn(d.shown, d.view), [d.shown, d.view]);
   const offClosed = useMemo(() => closedIn(d.offShown, d.view).length, [d.offShown, d.view]);
   const fieldNames = useMemo(() => d.settings?.fields.map((f) => f.name) ?? [], [d.settings]);
-  const chargeOf = useCallback((p: JrPosition) => chargesOfRows(p.orderIds, d.charges), [d.charges]);
+  const chargeOf = useCallback((p: JrPosition) => chargesOfIds(p.orderIds, d.charges), [d.charges]);
   const cols = useMemo(() => columns(fieldNames, chargeOf), [fieldNames, chargeOf]);
   const table = useTable(closed, cols, { sort: { key: 'sold', desc: true } });
   const [open, setOpen] = useState<string | null>(null);

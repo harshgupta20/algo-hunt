@@ -17,9 +17,6 @@ import { J } from './help';
 import { CsvButton, Heads, Pnl, td } from './parts';
 import type { JournalData } from './useJournal';
 
-/** A trade's (or rows') charges, ₹. */
-export const chargesOfRows = (ids: readonly string[], m: ReadonlyMap<string, JrCharges>) => ids.reduce((s, id) => s + (m.get(id)?.total ?? 0), 0);
-
 const inView = (d: string, v: JournalData['view']) => (!v.from || d >= v.from) && (!v.to || d <= v.to);
 
 export interface AccountCharges {

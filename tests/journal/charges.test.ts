@@ -3,7 +3,7 @@
  * account's broker's; same-day buys and sells netted (intraday); IPO allotments free; buybacks STT + their DP only.
  */
 import { describe, expect, it } from 'vitest';
-import { brokerPreset, brokerageOf, chargesOf, JR_BROKERS, ratesOf, sumCharges, type JrSettings } from '../../src/shared/journal';
+import { brokerPreset, brokerageOf, chargesOf, JR_BROKERS, netOf, ratesOf, sumCharges, type JrSettings } from '../../src/shared/journal';
 
 const settings = (charges?: JrSettings['accounts'][number]['charges']): Pick<JrSettings, 'accounts' | 'strategies' | 'tags'> => ({
   accounts: [
@@ -104,5 +104,18 @@ describe('charges', () => {
   it('an account’s own rates: e.g. CDSL ₹3.25', () => {
     const sell = row({ action: 'SELL' });
     expect(chargesOf([sell], settings({ ...JR_BROKERS.Groww!, cdsl: 3.25 })).get(sell.id)!.cdsl).toBe(3.25);
+  });
+
+  it('closed trades: gross → charges → net, with the money put in', () => {
+    const buy = row({ qty: 100, price: 500 });
+    const sell = row({ action: 'SELL', date: '2026-08-20', qty: 100, price: 550 });
+    const c = chargesOf([buy, sell], settings());
+    const n = netOf([{ pnl: 5000, entryValue: 50_000, orderIds: [buy.id, sell.id] }], c);
+    const paid = c.get(buy.id)!.total + c.get(sell.id)!.total;
+    expect(n.trades).toBe(1);
+    expect(n.gross).toBe(5000);
+    near(n.charges, paid);
+    near(n.net, 5000 - paid);
+    expect(n.putIn).toBe(50_000);
   });
 });

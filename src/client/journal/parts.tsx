@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import { Download } from 'lucide-react';
 import { ColumnHead, type Table } from '../components/table/ColumnFilters';
 import { Tooltip, type TooltipContent } from '../components/Tooltip';
-import { inr, pct, pnlClass } from '../equity/format';
+import { inr, pct, pnlClass, rupees } from '../equity/format';
 
 export const th = 'px-2.5 py-2 font-medium whitespace-nowrap text-left uppercase tracking-wide';
 export const td = 'px-2.5 py-1.5 whitespace-nowrap align-middle tabular-nums';
@@ -20,11 +20,13 @@ export const Heads = <T,>({ table }: { table: Table<T> }) => (
 
 /** "+₹12,340" in green / "−₹2,100" in red. */
 export const signed = (n: number | null | undefined, digits = 0) => (n === null || n === undefined || !Number.isFinite(n) ? '—' : n > 0 ? `+${inr(n, digits)}` : inr(n, digits));
+/** Exact, with paise: "+₹64,967.06" / "−₹640.80". */
+export const signedRupees = (n: number | null | undefined) => (n === null || n === undefined || !Number.isFinite(n) ? '—' : n > 0 ? `+${rupees(n)}` : rupees(n));
 
-export function Pnl({ v, p, className, digits = 0 }: { v: number | null | undefined; p?: number | null; className?: string; digits?: number }) {
+export function Pnl({ v, p, className, digits = 0, exact }: { v: number | null | undefined; p?: number | null; className?: string; digits?: number; /** ₹ and paise, always two decimals. */ exact?: boolean }) {
   return (
     <span className={clsx(pnlClass(v), className)}>
-      {signed(v, digits)}
+      {exact ? signedRupees(v) : signed(v, digits)}
       {p !== undefined && p !== null && <span className="ml-1 text-[10px] opacity-80">{pct(p, 1)}</span>}
     </span>
   );

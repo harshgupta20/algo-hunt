@@ -208,7 +208,8 @@ is listed to check; usually a Buy from before the journal started is missing.
 | Booked P&L | Profit on the Sells in the period, including parts sold of trades still open |
 | Open P&L | (today's price − avg cost of the shares held) × shares |
 | Total / % return | booked in the period + open P&L now; % = ÷ the capital of the accounts shown |
-| Money in trades / free cash | what the shares held cost; capital + everything booked − money in trades |
+| Money in trades / free cash | what the shares held cost; capital + everything booked − every charge paid − money in trades (shown exact, ₹ and paise) |
+| Closed trades: gross → charges → net | (Overview) the trades closed in the period: gross profit, the charges of all their buys and sells, net profit after charges — exact ₹ and % return on the capital or on the money put in them (their buys), per account and in all. Charges already paid on holdings still open are shown apart; they count when those are sold |
 | Initial risk | Σ (buy price − the stop-loss at that buy) × shares |
 | R | the trade's P&L ÷ its initial risk (+2R = made twice what it risked). Trades without a stop-loss have no R |
 | Planned R:R | (first target − first buy) ÷ (first buy − first stop-loss) |
@@ -265,7 +266,7 @@ tab: per account and in all, with each rate, the turnover, and the booked P&L af
 
 | Tab | What it shows |
 | --- | --- |
-| **Overview** | Capital, P&L, % return, today's move, money in trades, free cash, open risk, win rate. Also: every account side by side (click one to show only it), what needs a look (near or below the stop-loss, past the target, no stop-loss), biggest holdings, the booked P&L curve with its drawdown (% of capital), and months |
+| **Overview** | Capital, P&L, % return, today's move, money in trades, free cash, open risk, win rate. Closed trades: gross → charges → net (₹ and % on capital or on the money put in, per account). Also: every account side by side (click one to show only it), what needs a look (near or below the stop-loss, past the target, no stop-loss), biggest holdings, the booked P&L curve with its drawdown (% of capital), and months |
 | **Holdings** | Each position with cost, price, P&L, today, booked part, stop-loss and target with their distance, if-stop-hit, risk now, R and weight; plus where the money is (by sector / strategy / account / setup). CSV |
 | **Closed trades** | P&L, %, R, planned R:R, stop-loss, target and days for each trade. Click a trade for its rows and comments. CSV |
 | **Analysis** | A breakdown by strategy, account, setup, stock, sector, month, holding time or your own dropdowns (win rate, profit factor, avg R, per trade, open money). Also the R spread, and "Plan kept?": stop-loss and target given, losses beyond 1R, winners at target, planned vs done, holding time of winners vs losers, and streaks |

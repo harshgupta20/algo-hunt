@@ -507,7 +507,8 @@ export interface JrSummary {
   stats: JrStats;
 }
 
-export function summarize(positions: readonly JrPosition[], v: JrView, capital: { capital: number | null; missing: string[] }): JrSummary {
+/** `chargesAll`: every charge paid so far in the trades shown (free cash is net of it). */
+export function summarize(positions: readonly JrPosition[], v: JrView, capital: { capital: number | null; missing: string[] }, chargesAll = 0): JrSummary {
   const open = positions.filter((p) => p.open);
   const closed = closedIn(positions, v);
   const booked = bookedIn(positions, v);
@@ -530,7 +531,7 @@ export function summarize(positions: readonly JrPosition[], v: JrView, capital: 
     invested,
     value,
     deployedPct: c ? (invested / c) * 100 : null,
-    cash: c !== null ? r2(c + bookedAll - invested) : null,
+    cash: c !== null ? r2(c + bookedAll - chargesAll - invested) : null,
     dayChange: days.length ? r2(days.reduce((s, p) => s + p.dayChange!, 0)) : null,
     open: open.length,
     openRisk,

@@ -173,6 +173,8 @@ describe('the summary and the analysis', () => {
     expect(s).toMatchObject({ capital: 1_500_000, booked: -2800, unrealized: 1500, total: -1300, invested: 30_000, value: 31_500, open: 1, openRisk: 3000, atStop: -1500, noStop: 0, dayChange: 500 });
     expect(s.returnPct).toBeCloseTo(-1300 / 15_000);
     expect(s.cash).toBe(1_500_000 - 2800 - 30_000);
+    // free cash is net of every charge paid
+    expect(summarize(pos, ALL_TIME, capitalOf(settings, ALL_TIME, ['Main', 'Wife']), 412.5).cash).toBe(1_500_000 - 2800 - 412.5 - 30_000);
     expect(s.stats).toMatchObject({ trades: 2, wins: 1, losses: 1, winRate: 50, grossWin: 200, grossLoss: 3000 });
     expect(s.stats.avgR).toBeCloseTo(-0.5);
 
