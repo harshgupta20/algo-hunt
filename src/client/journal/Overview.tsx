@@ -8,8 +8,9 @@ import { ALL_TIME, bookedCurve, bookedIn, chargesOfIds, monthly, stats, type JrP
 import { useTable, FilterSummary, NoMatchRow, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { StatCard } from '../components/ui';
-import { CurveCharts, compactInr } from '../equity/backtest/charts';
-import { inr, num, pct, pnlClass, rupees, shortDate } from '../equity/format';
+import { CurveCharts } from '../equity/backtest/charts';
+import { num, pct, pnlClass, shortDate } from '../equity/format';
+import { compactInr, inr, price, rupees } from './hide';
 import { J } from './help';
 import { Heads, Pnl, rText, signed, td } from './parts';
 import type { JournalData } from './useJournal';
@@ -113,11 +114,11 @@ export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: Journ
             p.stop === null
               ? { text: 'No stop-loss', tone: 'warn' as const }
               : p.ltp !== null && p.ltp * (p.direction === 'LONG' ? 1 : -1) <= p.stop * (p.direction === 'LONG' ? 1 : -1)
-                ? { text: `Below the stop-loss ${num(p.stop)}`, tone: 'bear' as const }
+                ? { text: `Below the stop-loss ${price(p.stop)}`, tone: 'bear' as const }
                 : p.toStopPct !== null && Math.abs(p.toStopPct) <= 3
                   ? { text: `${pct(p.toStopPct, 1)} to the stop-loss`, tone: 'warn' as const }
                   : p.target !== null && p.ltp !== null && p.toTargetPct !== null && p.toTargetPct <= 0
-                    ? { text: `Past the target ${num(p.target)}`, tone: 'bull' as const }
+                    ? { text: `Past the target ${price(p.target)}`, tone: 'bull' as const }
                     : null,
         }))
         .filter((x): x is { p: JrPosition; why: NonNullable<typeof x.why> } => !!x.why),
@@ -258,7 +259,7 @@ export function Overview({ d, onAccount, onAdd, onSetup, onCharges }: { d: Journ
             </span>
           )}
         </div>
-        {curve.length > 1 ? <CurveCharts points={curve} capital={s.capital === null ? null : 0} label="Booked P&L" help={J.overview.curve} /> : <p className="py-6 text-center text-xs text-slate-500">Nothing booked in the period yet.</p>}
+        {curve.length > 1 ? <CurveCharts points={curve} capital={s.capital === null ? null : 0} label="Booked P&L" help={J.overview.curve} money={compactInr} /> : <p className="py-6 text-center text-xs text-slate-500">Nothing booked in the period yet.</p>}
       </section>
 
       <section className="card overflow-hidden">

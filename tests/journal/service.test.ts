@@ -1,7 +1,7 @@
 /**
  * The journal service: a sheet link mirrored (rows added, changed, removed — only changes written; nothing removed
- * when the columns can't be read), read again every 15 minutes, the sheet's rows read-only in the app, renamed
- * list items keeping their old names, and prices (Kite, else the stored close).
+ * when the columns can't be read), read again once a day, the sheet's rows read-only in the app, renamed
+ * list items keeping their old names, prices (Kite, else the stored close), and each stock's index with its closes.
  */
 import { describe, expect, it } from 'vitest';
 import { defaultJournalSettings, type JrOrderInput } from '../../src/shared/journal';
@@ -272,5 +272,51 @@ describe('journal service', () => {
     expect(after.find((o) => o.id === rel.id)!.edited).toEqual({ counted: false });
     // switched on again = the sheet's own value: no change left
     expect((await t.svc.editRows([rel.id], { counted: true }))[0]!.edited).toBeNull();
+  });
+});
+
+describe('each stock’s index', () => {
+  it('size and sector index of each stock, the closes of those and Nifty 50 / 500 — kept 30 min; one not read is listed and asked again after 5 min', async () => {
+    let now = Date.parse('2026-12-07T06:00:00Z');
+    const asked: string[] = [];
+    let kite = false;
+    const svc = new JournalService({
+      store: new MemoryJournalStore(),
+      findStocks: async (texts) => {
+        const all: Record<string, JournalStock> = {
+          TCS: { symbol: 'TCS', name: 'TCS', token: 1, sector: 'Information Technology', presets: ['ALL', 'NIFTY500', 'NIFTY50'] },
+          TINY: { symbol: 'TINY', name: 'TINY', token: 2, sector: null, presets: ['ALL'] },
+        };
+        return new Map(texts.filter((t) => all[t]).map((t) => [t, all[t]!]));
+      },
+      liveQuotes: async () => new Map(),
+      storedCloses: () => new Map(),
+      indexCloses: async (key, from, to) => {
+        asked.push(`${key} ${from} ${to}`);
+        if (key === 'NIFTY MICROCAP250' && !kite) throw new Error('No candles — is Kite logged in?');
+        return [
+          { date: '2026-11-27', close: 100 },
+          { date: '2026-12-04', close: 103 },
+        ];
+      },
+      now: () => now,
+    });
+    const b = await svc.benchmarks(['tcs', 'TINY'], '2026-12-01');
+    expect(b.stocks).toEqual({ TCS: { size: 'NIFTY 50', sector: 'NIFTY IT' }, TINY: { size: 'NIFTY MICROCAP250', sector: null } });
+    expect(Object.keys(b.indices).sort()).toEqual(['NIFTY 50', 'NIFTY 500', 'NIFTY IT']);
+    expect(b.indices['NIFTY IT']).toEqual({ key: 'NIFTY IT', name: 'Nifty IT', dates: ['2026-11-27', '2026-12-04'], closes: [100, 103] });
+    expect(b.missing).toEqual(['NIFTY MICROCAP250']);
+    expect(asked[0]).toBe('NIFTY 50 2026-11-24 2026-12-07'); // a week before the first buy → today
+
+    asked.length = 0;
+    kite = true;
+    await svc.benchmarks(['TCS', 'TINY'], '2026-12-01');
+    expect(asked).toEqual([]); // kept; the one not read is asked again only after 5 min
+    now += 6 * 60_000;
+    expect((await svc.benchmarks(['TCS', 'TINY'], '2026-12-01')).missing).toEqual([]);
+    expect(asked).toEqual(['NIFTY MICROCAP250 2026-11-24 2026-12-07']);
+    asked.length = 0;
+    await svc.benchmarks(['TCS'], '2026-10-01'); // earlier trades: read from further back
+    expect(asked.length).toBe(3);
   });
 });

@@ -12,7 +12,8 @@ import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { StatCard } from '../components/ui';
 import { NumberInput } from '../components/form';
-import { downloadCsv, inr, num } from '../equity/format';
+import { downloadCsv, num } from '../equity/format';
+import { inr } from './hide';
 import { J } from './help';
 import { CsvButton, Heads, Pnl, td } from './parts';
 import type { JournalData } from './useJournal';

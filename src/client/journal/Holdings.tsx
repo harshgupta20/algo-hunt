@@ -7,8 +7,8 @@ import { groupKeys, type JrGroupBy, type JrOrderInput, type JrPosition } from '@
 import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { Segmented } from '../components/ui';
-import { compactInr } from '../equity/backtest/charts';
-import { downloadCsv, inr, num, pct, pnlClass, shortDate, tradingViewUrl } from '../equity/format';
+import { downloadCsv, num, pct, pnlClass, shortDate, tradingViewUrl } from '../equity/format';
+import { compactInr, inr, price, qty } from './hide';
 import { J } from './help';
 import { CsvButton, Heads, Pnl, rText, td } from './parts';
 import type { JournalData } from './useJournal';
@@ -185,10 +185,10 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
                     </td>
                     <td className={clsx(td, 'text-slate-400')}>{shortDate(p.openDate)}</td>
                     <td className={clsx(td, 'text-right text-slate-400')}>{p.days}</td>
-                    <td className={clsx(td, 'text-right text-slate-200')}>{num(p.qty, 0)}</td>
-                    <td className={clsx(td, 'text-right text-slate-300')}>{num(p.avgOpen)}</td>
+                    <td className={clsx(td, 'text-right text-slate-200')}>{qty(p.qty)}</td>
+                    <td className={clsx(td, 'text-right text-slate-300')}>{price(p.avgOpen)}</td>
                     <td className={clsx(td, 'text-right text-slate-200')}>
-                      {num(p.ltp)}
+                      {price(p.ltp)}
                       {p.priceFrom === 'CLOSE' && (
                         <Tooltip content={{ title: 'Last stored close', body: 'Kite isn’t logged in — this is the last daily close stored on this computer.' }}>
                           <span className="ml-1 text-[9px] text-slate-500">close</span>
@@ -219,7 +219,7 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
                         <span className="text-warn">none</span>
                       ) : (
                         <>
-                          <span className="text-slate-300">{num(p.stop)}</span>
+                          <span className="text-slate-300">{price(p.stop)}</span>
                           <span className={clsx('ml-1 text-[10px]', below ? 'text-bear' : p.toStopPct !== null && Math.abs(p.toStopPct) <= 3 ? 'text-warn' : 'text-slate-500')}>{below ? 'hit' : pct(p.toStopPct, 1)}</span>
                         </>
                       )}
@@ -229,7 +229,7 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
                         <span className="text-slate-600">—</span>
                       ) : (
                         <>
-                          <span className="text-slate-300">{num(p.target)}</span>
+                          <span className="text-slate-300">{price(p.target)}</span>
                           <span className={clsx('ml-1 text-[10px]', p.toTargetPct !== null && p.toTargetPct <= 0 ? 'text-bull' : 'text-slate-500')}>{p.toTargetPct !== null && p.toTargetPct <= 0 ? 'reached' : pct(p.toTargetPct, 1)}</span>
                         </>
                       )}
@@ -342,8 +342,8 @@ function NotCounted({ d, editor }: { d: JournalData; editor: ReturnType<typeof u
                 <td className={clsx(td, 'font-sans')}>{p.account}</td>
                 <td className={clsx(td, 'font-sans')}>{p.strategy ?? '—'}</td>
                 <td className={td}>{shortDate(p.openDate)}</td>
-                <td className={clsx(td, 'text-right')}>{num(p.qty, 0)}</td>
-                <td className={clsx(td, 'text-right')}>{num(p.avgOpen)}</td>
+                <td className={clsx(td, 'text-right')}>{qty(p.qty)}</td>
+                <td className={clsx(td, 'text-right')}>{price(p.avgOpen)}</td>
                 <td className={clsx(td, 'text-right')}>{inr(p.openCost, 0)}</td>
                 <td className={clsx(td, 'text-right')}>{p.value === null ? '—' : inr(p.value, 0)}</td>
                 <td className={clsx(td, 'text-right')}>

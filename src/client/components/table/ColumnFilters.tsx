@@ -514,7 +514,8 @@ function NumberFilter<T>({ field, f, set, stats }: { field: Field<T>; f: FieldFi
         {field.signed && quick('gt', 'Above 0', T.above0)}
         {field.signed && quick('lt', 'Below 0', T.below0)}
         <span className="ml-auto text-[10px] text-slate-500">
-          Range {fmtStat(stats.min, field.unit)} … {fmtStat(stats.max, field.unit)}
+          {/* data-unit: the Journal's Hide figures blurs ₹ ranges (globals.css) */}
+          Range <span data-unit={field.unit}>{fmtStat(stats.min, field.unit)}</span> … <span data-unit={field.unit}>{fmtStat(stats.max, field.unit)}</span>
         </span>
       </div>
     </div>

@@ -4,16 +4,17 @@
  * The Journal: your own trades across accounts — Overview · Holdings · Closed trades · Analysis · Charges · Rows · Setup
  * (?tab=). The filters (accounts, strategy, setup, period) apply to every tab; the figures are worked out here.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import clsx from 'clsx';
-import { AlertTriangle, BarChart3, Briefcase, ListOrdered, NotebookPen, Plus, Receipt, RefreshCw, Settings2, Wallet, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Briefcase, Eye, EyeOff, ListOrdered, NotebookPen, Plus, Receipt, RefreshCw, Settings2, Wallet, X } from 'lucide-react';
 import { NO_STRATEGY, NO_TAG, type JrOrder, type JrOrderInput } from '@/shared/journal';
 import { QuickPeriods } from '../components/QuickPeriods';
 import { QUICK_PERIODS } from '../components/periods';
 import { Tooltip } from '../components/Tooltip';
 import { Badge, PageHeader, Spinner, Tabs } from '../components/ui';
 import { J } from './help';
+import { inr, setFiguresHidden, useFiguresHidden } from './hide';
 import { useJournal, type JournalData } from './useJournal';
 import { OrderForm, type Held } from './OrderForm';
 import { ConfirmStocks } from './StockNames';
@@ -48,6 +49,12 @@ export function JournalHub() {
   const openForm = (f: { order: JrOrder | null; prefill?: Partial<JrOrderInput>; held?: Held }) => setForm({ ...f, n: Date.now() });
   /** Square off / Buy more / Move SL from a holding or a row. */
   const onTrade = (prefill: Partial<JrOrderInput>, held?: Held) => openForm({ order: null, prefill, held });
+  // Hide figures: every tab re-renders under this; number boxes are blurred by CSS (globals.css) while it's on
+  const hidden = useFiguresHidden();
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-jr-hide', hidden);
+    return () => document.documentElement.removeAttribute('data-jr-hide');
+  }, [hidden]);
 
   return (
     <div>
@@ -67,6 +74,12 @@ export function JournalHub() {
                 }}
               >
                 <RefreshCw className={clsx('h-4 w-4', (d.state.isFetching || d.quotes.isFetching) && 'animate-spin')} />
+              </button>
+            </Tooltip>
+            <Tooltip content={hidden ? J.hide.on : J.hide.off}>
+              <button type="button" aria-pressed={hidden} className={clsx('btn-ghost whitespace-nowrap py-1.5', hidden && '!border-warn/50 !text-warn')} onClick={() => setFiguresHidden(!hidden)}>
+                {hidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {hidden ? 'Figures hidden' : 'Hide figures'}
               </button>
             </Tooltip>
             <Tooltip content={J.add}>
@@ -162,7 +175,7 @@ function Filters({ d }: { d: JournalData }) {
           const sel = !!view.accounts?.includes(a);
           const acc = settings?.accounts.find((x) => x.name === a);
           return (
-            <Tooltip key={a} content={{ ...J.filter.account, title: a, note: [acc?.broker, acc?.capital ? `Capital ₹${acc.capital.toLocaleString('en-IN')}` : 'No capital set (Setup)'].filter(Boolean).join(' · ') }}>
+            <Tooltip key={a} content={{ ...J.filter.account, title: a, note: [acc?.broker, acc?.capital ? `Capital ${inr(acc.capital, 0)}` : 'No capital set (Setup)'].filter(Boolean).join(' · ') }}>
               <button type="button" aria-pressed={sel} className={clsx('py-1 text-xs', sel ? 'btn-primary' : 'btn-ghost')} onClick={(e) => pick(a, e.ctrlKey || e.metaKey || e.shiftKey)}>
                 {a}
               </button>

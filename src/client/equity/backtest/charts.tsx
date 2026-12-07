@@ -57,7 +57,7 @@ const PAD = { left: 64, right: 84, top: 10, bottom: 22 };
 const ddTick = (v: number) => (v === 0 ? '0%' : `−${Number(Math.abs(v).toFixed(2))}%`);
 
 /** `label` / `help`: what the line is (a backtest's strategy by default; the Journal's booked P&L). */
-export function CurveCharts({ points, capital, label = 'Strategy', help = E.backtest.curve }: { points: EqCurvePoint[]; capital: number | null; label?: string; help?: TooltipContent }) {
+export function CurveCharts({ points, capital, label = 'Strategy', help = E.backtest.curve, money = compactInr }: { points: EqCurvePoint[]; capital: number | null; label?: string; help?: TooltipContent; /** ₹ on the axis and labels (the Journal stars them when its figures are hidden). */ money?: (n: number) => string }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const hasBench = points.some((p) => p.benchmark !== undefined);
@@ -129,7 +129,7 @@ export function CurveCharts({ points, capital, label = 'Strategy', help = E.back
   };
 
   const last = points.at(-1);
-  const endLabels = geo && last ? [{ key: 'eq', v: last.equity, cls: 'fill-slate-200', text: compactInr(last.equity) }, ...(last.benchmark !== undefined ? [{ key: 'b', v: last.benchmark, cls: 'fill-slate-400', text: compactInr(last.benchmark) }] : [])] : [];
+  const endLabels = geo && last ? [{ key: 'eq', v: last.equity, cls: 'fill-slate-200', text: money(last.equity) }, ...(last.benchmark !== undefined ? [{ key: 'b', v: last.benchmark, cls: 'fill-slate-400', text: money(last.benchmark) }] : [])] : [];
   const collide = endLabels.length === 2 && geo && Math.abs(geo.y(endLabels[0]!.v) - geo.y(endLabels[1]!.v)) < 14;
   const hp = hover !== null ? points[hover] : null;
 
@@ -156,7 +156,7 @@ export function CurveCharts({ points, capital, label = 'Strategy', help = E.back
             <g key={`y${v}`}>
               <line x1={PAD.left} x2={PAD.left + w} y1={geo.y(v)} y2={geo.y(v)} className="stroke-ink-700" strokeWidth={1} />
               <text x={PAD.left - 8} y={geo.y(v)} dy="0.32em" textAnchor="end" className="fill-slate-500 text-[10px] tabular-nums">
-                {compactInr(v)}
+                {money(v)}
               </text>
             </g>
           ))}
@@ -208,19 +208,19 @@ export function CurveCharts({ points, capital, label = 'Strategy', help = E.back
           <div className="mb-1 text-[11px] text-slate-500">{shortDate(hp.date)}</div>
           <div className="flex items-center gap-2">
             <span className="inline-block h-0.5 w-3 rounded bg-accent" />
-            <span className="font-semibold tabular-nums text-slate-100">{compactInr(hp.equity)}</span>
+            <span className="font-semibold tabular-nums text-slate-100">{money(hp.equity)}</span>
             <span className="text-slate-500">{label.toLowerCase()}</span>
           </div>
           {hp.benchmark !== undefined && (
             <div className="flex items-center gap-2">
               <span className="inline-block h-0.5 w-3 rounded bg-slate-500" />
-              <span className="font-semibold tabular-nums text-slate-100">{compactInr(hp.benchmark)}</span>
+              <span className="font-semibold tabular-nums text-slate-100">{money(hp.benchmark)}</span>
               <span className="text-slate-500">NIFTY 50</span>
             </div>
           )}
           {hp.invested !== undefined && (
             <div className="mt-1 text-[11px] text-slate-400">
-              <span className="tabular-nums text-slate-200">{compactInr(hp.invested)}</span> in {hp.holding ?? 0} stock{hp.holding === 1 ? '' : 's'}
+              <span className="tabular-nums text-slate-200">{money(hp.invested)}</span> in {hp.holding ?? 0} stock{hp.holding === 1 ? '' : 's'}
             </div>
           )}
           {capital !== null && (

@@ -1,6 +1,6 @@
 /**
  * Journal module: the trader's own trades across accounts — independent of Equity and F&O. It borrows only the
- * Equity section's stock list (names, sectors, stored closes) and the Kite session (live prices). Wired in
+ * Equity section's stock list (names, sectors, stored closes), its index candles and the Kite session (live prices). Wired in
  * server/api/context.ts; the background loop (server/background.ts) reads the Google Sheets.
  */
 import { getConfig } from '../config/index';
@@ -20,6 +20,7 @@ export function createJournalModule(deps: {
   findStocks: JournalDeps['findStocks'];
   stockList: NonNullable<JournalDeps['stockList']>;
   storedCloses: JournalDeps['storedCloses'];
+  indexCloses: NonNullable<JournalDeps['indexCloses']>;
   /** Run a call with the logged-in Kite client. */
   kite: <T>(fn: (kc: { getQuote(keys: string[]): Promise<Record<string, KiteQuote>> }) => Promise<T>) => Promise<T>;
 }): JournalModule {
@@ -34,5 +35,5 @@ export function createJournalModule(deps: {
     }
     return out;
   };
-  return { service: new JournalService({ store, findStocks: deps.findStocks, stockList: deps.stockList, storedCloses: deps.storedCloses, liveQuotes }) };
+  return { service: new JournalService({ store, findStocks: deps.findStocks, stockList: deps.stockList, storedCloses: deps.storedCloses, indexCloses: deps.indexCloses, liveQuotes }) };
 }

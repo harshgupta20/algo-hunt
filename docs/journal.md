@@ -262,6 +262,43 @@ tab: per account and in all, with each rate, the turnover, and the booked P&L af
 - Checked against a Groww P&L statement (Apr–Dec 2026, ₹50 L turnover): ₹8,882 worked out vs ₹8,910 on the statement.
   Brokerage matched exactly; the rest is rounding and one DP debit the statement has beyond the sells listed.
 
+## Heatmaps and trades vs their index (Analysis)
+
+Below the breakdown on **Analysis**:
+
+- **Month by month.** A year × month heatmap of booked P&L: green for profit, red for loss, five steps each way from
+  grey ("traded, nothing booked"), with a scale legend. Each cell shows its value, and its tooltip gives booked,
+  charges, net, % of capital and trades closed / won. Choose ₹ or % of capital, and gross or net of charges (a month's
+  net takes off the charges of every buy and sell that month, as a contract note does). The best (▲) and worst (▼)
+  months are marked. The cards give the best month, worst month, months in profit (of the months with any activity),
+  the average month, and the best and worst day.
+- **Day by day.** A calendar of the year: columns are weeks, rows are Mon–Fri, and one square per day. Only days with
+  something sold are coloured. Days with only buys are grey, and their charges are in the tooltip. The darkest step is
+  the top tenth of days, so one huge day doesn't wash out the rest. You can pick the year.
+- **By weekday.** Closed trades by the weekday bought (or sold): trades, win rate, P&L, average % (heat-coloured) and
+  days held.
+- **% return spread.** Closed trades by % return band (P&L ÷ money put in), with the P&L of each band.
+- **Trades vs their index.** Each trade (closed in the period, or still open; listed longs only) is compared with an
+  index over the same days. The index is measured from its close on the day bought to its close on the day sold, or
+  the last close if the trade is still open. You can compare with:
+  - **its size index**: Nifty 50, Next 50, Midcap 150 or Smallcap 250 by NSE's lists, or Nifty MicroCap 250 for a
+    stock outside the Nifty 500;
+  - **its sector index**: by its NSE sector (sectors exist for Nifty 500 stocks only);
+  - **Nifty 50** or **Nifty 500**.
+
+  The cards show how many trades beat the index, your money-weighted return against the index's on the same money,
+  the extra ₹ over the index, and the average beat in % points. A table per index and one per trade follow (CSV).
+  Index closes come from the Equity section's daily candles: stored on this computer, else Kite. The server keeps them
+  30 minutes, and an index it can't read is listed and tried again after 5 minutes.
+
+## Hide figures
+
+The **Hide figures** button (eye) in the Journal header shows every ₹ amount, quantity and price as `****`,
+including capital, P&L, money in trades, charges, prices, the curve's axis and the tooltips. % returns, win rates, R,
+counts and dates stay. Number boxes are blurred until you click into one, so you can still type. The heatmaps switch
+to % of capital. The setting is kept in the browser on this computer until you click again, and CSV downloads still
+have the figures. Broker rates (₹20 per order, DP ₹16.50) stay visible: they are price lists, not your money.
+
 ## Tabs
 
 | Tab | What it shows |
@@ -269,7 +306,7 @@ tab: per account and in all, with each rate, the turnover, and the booked P&L af
 | **Overview** | Capital, P&L, % return, today's move, money in trades, free cash, open risk, win rate. Closed trades: gross → charges → net (₹ and % on capital or on the money put in, per account). Also: every account side by side (click one to show only it), what needs a look (near or below the stop-loss, past the target, no stop-loss), biggest holdings, the booked P&L curve with its drawdown (% of capital), and months |
 | **Holdings** | Each position with cost, price, P&L, today, booked part, stop-loss and target with their distance, if-stop-hit, risk now, R and weight; plus where the money is (by sector / strategy / account / setup). CSV |
 | **Closed trades** | P&L, %, R, planned R:R, stop-loss, target and days for each trade. Click a trade for its rows and comments. CSV |
-| **Analysis** | A breakdown by strategy, account, setup, stock, sector, month, holding time or your own dropdowns (win rate, profit factor, avg R, per trade, open money). Also the R spread, and "Plan kept?": stop-loss and target given, losses beyond 1R, winners at target, planned vs done, holding time of winners vs losers, and streaks |
+| **Analysis** | A breakdown by strategy, account, setup, stock, sector, month, holding time or your own dropdowns (win rate, profit factor, avg R, per trade, open money). Also the R spread, and "Plan kept?": stop-loss and target given, losses beyond 1R, winners at target, planned vs done, holding time of winners vs losers, and streaks. Then the heatmaps (month by month, day by day, by weekday, % return spread) and trades vs their index (above) |
 | **Charges** | Brokerage, DP charges (broker's, CDSL, buyback), and taxes and other charges (STT, exchange, SEBI, stamp duty, IPFT, GST) per account, with each rate, % of turnover, the turnover, booked P&L and booked after charges. CSV |
 | **Rows** | Every row (app or sheet row number), the rows to check, change / delete for app rows. CSV with the Form's columns |
 | **Setup** | Lists, date order, the Form guide, and sheet links (check, read now, last read, skipped rows, columns found) |
@@ -278,10 +315,10 @@ tab: per account and in all, with each rate, the turnover, and the booked P&L af
 
 | Part | Where |
 | --- | --- |
-| Types, sheet reader, analysis (pure, tested) | `src/shared/journal/` (`types.ts`, `sheet.ts`, `names.ts`, `stocks.ts`, `analyze.ts`, `charges.ts`, `schema.ts`, `defaults.ts`) |
-| Service: lists, app rows, sheet mirroring, prices | `src/server/journal/JournalService.ts`; store (Neon, read once per process, plus memory) in `store.ts` |
+| Types, sheet reader, analysis (pure, tested) | `src/shared/journal/` (`types.ts`, `sheet.ts`, `names.ts`, `stocks.ts`, `analyze.ts`, `charges.ts`, `heat.ts` — by day / month / weekday, `bench.ts` — each stock's index and trades vs it, `schema.ts`, `defaults.ts`) |
+| Service: lists, app rows, sheet mirroring, prices, index closes (`benchmarks`) | `src/server/journal/JournalService.ts`; store (Neon, read once per process, plus memory) in `store.ts` |
 | API | `src/server/api/controllers/journalController.ts`, routes `/api/journal/*` ([api.md](api.md) §4.7) |
 | Background read of the sheets (every minute; each link at start, then once a day) | `src/server/background.ts` |
-| Page | `src/client/journal/` (`JournalHub`, `Overview`, `Holdings`, `ClosedTrades`, `Analysis`, `Rows`, `Setup`, `OrderForm`, `help.ts`) |
+| Page | `src/client/journal/` (`JournalHub`, `Overview`, `Holdings`, `ClosedTrades`, `Analysis`, `Heatmaps`, `VsIndex`, `Rows`, `Setup`, `OrderForm`, `help.ts`; `hide.ts` — Hide figures and the ₹ / quantity / price formatters every tab uses) |
 | Tables | `jr_settings`, `jr_orders` (migration 017, [database.md](database.md)) |
 | Tests | `tests/journal/` (sheet reading, trades / R / summaries, sheet mirroring, prices) |

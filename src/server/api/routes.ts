@@ -82,6 +82,7 @@ export function createRouter(ctx: AppContext): Router {
   r.post('/journal/sources/preview', jr.preview); // before /journal/sources/:id/sync
   r.post('/journal/sources/:id/sync', jr.sync);
   r.get('/journal/quotes', jr.quotes);
+  r.get('/journal/benchmarks', jr.benchmarks);
 
   // The trading AI assistant (Groq) — works through the Equity service's tools
   const ai = aiController(ctx);

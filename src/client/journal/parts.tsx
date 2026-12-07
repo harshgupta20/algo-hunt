@@ -5,7 +5,8 @@ import clsx from 'clsx';
 import { Download } from 'lucide-react';
 import { ColumnHead, type Table } from '../components/table/ColumnFilters';
 import { Tooltip, type TooltipContent } from '../components/Tooltip';
-import { inr, pct, pnlClass, rupees } from '../equity/format';
+import { pct, pnlClass } from '../equity/format';
+import { inr, rupees } from './hide';
 
 export const th = 'px-2.5 py-2 font-medium whitespace-nowrap text-left uppercase tracking-wide';
 export const td = 'px-2.5 py-1.5 whitespace-nowrap align-middle tabular-nums';

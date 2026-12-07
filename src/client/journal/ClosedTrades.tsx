@@ -8,7 +8,8 @@ import { chargesOfIds, closedIn, type JrPosition } from '@/shared/journal';
 import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { IconButton } from '../components/ui';
-import { downloadCsv, inr, num, pct, pnlClass, shortDate } from '../equity/format';
+import { downloadCsv, num, pct, pnlClass, shortDate } from '../equity/format';
+import { inr, price, qty } from './hide';
 import { J } from './help';
 import { CsvButton, Heads, Pnl, rText, rr, td } from './parts';
 import type { JournalData } from './useJournal';
@@ -162,9 +163,9 @@ function TradeRow({ p, charge, cols, on, onClick, orders, settings, editor, onEd
         <td className={clsx(td, 'text-slate-400')}>{shortDate(p.openDate)}</td>
         <td className={clsx(td, 'text-slate-400')}>{shortDate(p.closeDate)}</td>
         <td className={clsx(td, 'text-right text-slate-400')}>{p.days}</td>
-        <td className={clsx(td, 'text-right text-slate-300')}>{num(p.maxQty, 0)}</td>
-        <td className={clsx(td, 'text-right text-slate-300')}>{num(p.avgEntry)}</td>
-        <td className={clsx(td, 'text-right text-slate-300')}>{num(p.avgExit)}</td>
+        <td className={clsx(td, 'text-right text-slate-300')}>{qty(p.maxQty)}</td>
+        <td className={clsx(td, 'text-right text-slate-300')}>{price(p.avgEntry)}</td>
+        <td className={clsx(td, 'text-right text-slate-300')}>{price(p.avgExit)}</td>
         <td className={clsx(td, 'text-right font-semibold')}>
           <Pnl v={p.pnl} />
         </td>
@@ -175,8 +176,8 @@ function TradeRow({ p, charge, cols, on, onClick, orders, settings, editor, onEd
         </td>
         <td className={clsx(td, 'text-right font-semibold', pnlClass(p.r))}>{rText(p.r)}</td>
         <td className={clsx(td, 'text-right text-slate-300')}>{rr(p.plannedRR)}</td>
-        <td className={clsx(td, 'text-right text-slate-400')}>{p.firstStop === null ? <span className="text-warn">none</span> : num(p.firstStop)}</td>
-        <td className={clsx(td, 'text-right text-slate-400')}>{num(p.firstTarget)}</td>
+        <td className={clsx(td, 'text-right text-slate-400')}>{p.firstStop === null ? <span className="text-warn">none</span> : price(p.firstStop)}</td>
+        <td className={clsx(td, 'text-right text-slate-400')}>{price(p.firstTarget)}</td>
         <td className={clsx(td, p.outcome === 'WIN' ? 'text-bull' : p.outcome === 'LOSS' ? 'text-bear' : 'text-slate-400')}>{OUTCOME[p.outcome]}</td>
         <td className={clsx(td, 'font-sans text-[11px] text-slate-400')}>{[...p.tags, ...Object.values(p.fields)].join(' · ') || '—'}</td>
       </tr>
@@ -201,8 +202,8 @@ function TradeRow({ p, charge, cols, on, onClick, orders, settings, editor, onEd
                         <tr key={i}>
                           <td className="pr-3 text-slate-400">{shortDate(f.date)}</td>
                           <td className={clsx('pr-3 font-medium', f.action === 'BUY' ? 'text-bull' : 'text-bear')}>{f.action === 'BUY' ? 'Buy' : 'Sell'}</td>
-                          <td className="pr-3 text-right tabular-nums text-slate-200">{num(f.qty, 0)}</td>
-                          <td className="pr-3 tabular-nums text-slate-400">@ {num(f.price)}</td>
+                          <td className="pr-3 text-right tabular-nums text-slate-200">{qty(f.qty)}</td>
+                          <td className="pr-3 tabular-nums text-slate-400">@ {price(f.price)}</td>
                           <td className="pr-3 text-right tabular-nums">{f.pnl !== null ? <Pnl v={f.pnl} /> : ''}</td>
                           <td className="pr-2 text-slate-500">
                             {src?.source === 'SHEET' ? `sheet row ${src.row ?? '?'}` : 'app'}
@@ -226,7 +227,7 @@ function TradeRow({ p, charge, cols, on, onClick, orders, settings, editor, onEd
                 </table>
                 <p className="mt-1 text-[11px] text-slate-500">
                   Risked {p.risk === null ? '— (no stop-loss)' : inr(p.risk, 0)} · put in {inr(p.entryValue, 0)}
-                  {p.stop !== p.firstStop && p.stop !== null ? ` · stop-loss moved ${num(p.firstStop)} → ${num(p.stop)}` : ''}
+                  {p.stop !== p.firstStop && p.stop !== null ? ` · stop-loss moved ${price(p.firstStop)} → ${price(p.stop)}` : ''}
                 </p>
               </div>
               {p.comments.length > 0 && (

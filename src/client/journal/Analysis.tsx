@@ -1,15 +1,21 @@
 'use client';
 
-/** Analysis: which strategy / account / setup / stock / sector / month / holding time makes the money, the R spread, and how the plan was kept. */
+/**
+ * Analysis: which strategy / account / setup / stock / sector / month / holding time makes the money, the R spread, how
+ * the plan was kept — the history as heatmaps (month, day, weekday, % spread) and each trade against its index.
+ */
 import { useMemo, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { closedIn, discipline, groupRows, HOLD_BUCKETS, rDistribution, stats, type JrGroupBy, type JrGroupRow } from '@/shared/journal';
 import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip, type TooltipContent } from '../components/Tooltip';
 import { Segmented } from '../components/ui';
-import { downloadCsv, inr, num, pct, pnlClass } from '../equity/format';
+import { downloadCsv, num, pct, pnlClass } from '../equity/format';
+import { inr } from './hide';
 import { J } from './help';
 import { CsvButton, Heads, Pnl, rText, rr, td } from './parts';
+import { Heatmaps } from './Heatmaps';
+import { VsIndex } from './VsIndex';
 import type { JournalData } from './useJournal';
 
 const monthLabel = (m: string) => (/^\d{4}-\d{2}$/.test(m) ? new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : m);
@@ -192,6 +198,9 @@ export function Analysis({ d }: { d: JournalData }) {
           </Tooltip>
         </section>
       </div>
+
+      <Heatmaps d={d} />
+      <VsIndex d={d} />
     </div>
   );
 }

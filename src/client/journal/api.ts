@@ -1,5 +1,5 @@
 /** Typed client for the journal API (/api/journal/*). */
-import type { JrOrder, JrOrderInput, JrQuote, JrRowEdit, JrSettings, JrSheetPreview, JrSourceStatus, JrState } from '@/shared/journal';
+import type { JrBenchmarks, JrOrder, JrOrderInput, JrQuote, JrRowEdit, JrSettings, JrSheetPreview, JrSourceStatus, JrState } from '@/shared/journal';
 
 const BASE = '/api/journal';
 
@@ -43,4 +43,5 @@ export const jrApi = {
   preview: (url: string) => send<JrSheetPreview>('POST', '/sources/preview', { url }),
   sync: (id: string) => send<JrSourceStatus>('POST', `/sources/${id}/sync`),
   quotes: (symbols: string[]) => request<JrQuote[]>(`/quotes?symbols=${encodeURIComponent(symbols.join(','))}`),
+  benchmarks: (symbols: string[], from: string) => request<JrBenchmarks>(`/benchmarks?symbols=${encodeURIComponent(symbols.join(','))}&from=${from}`),
 };

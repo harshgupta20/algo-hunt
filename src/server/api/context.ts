@@ -56,6 +56,8 @@ function build(): AppContext {
     findStocks: (texts) => equity.service.findStocks(texts),
     stockList: () => equity.service.stockRefs(),
     storedCloses: (tokens) => equity.service.storedCloses(tokens),
+    // each trade against its index: the Equity section's daily candles (stored, else Kite)
+    indexCloses: (key, from, to) => equity.service.candleRows(key, from, to),
     kite: (fn) => kiteAuth.call(fn),
   });
   return { store, kiteAuth, upstoxAuth, historical, v2, equity, ai, journal };

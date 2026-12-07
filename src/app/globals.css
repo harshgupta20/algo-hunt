@@ -334,3 +334,10 @@
     align-self: center;
   }
 }
+
+/* Journal → Hide figures: number boxes blurred until clicked into (the figures themselves show as ****). */
+html[data-jr-hide] input[type='number']:not(:focus),
+html[data-jr-hide] [data-unit='₹'] {
+  color: transparent;
+  text-shadow: 0 0 7px rgb(var(--slate-300));
+}

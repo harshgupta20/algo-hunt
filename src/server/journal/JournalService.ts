@@ -5,8 +5,11 @@
  * it is logged in, else the last close stored on this computer. The figures are worked out on the page.
  */
 import {
+  JR_MARKET_INDICES,
   defaultJournalSettings,
   normName,
+  sectorIndexOf,
+  sizeIndexOf,
   myStockNames,
   readSheet,
   sheetCsvUrl,
@@ -23,7 +26,9 @@ import {
   type JrSheetPreview,
   type JrSourceStatus,
   type JrState,
+  type JrBenchmarks,
 } from '@/shared/journal';
+import { EQ_INDICES } from '@/shared/equity/indices';
 import { childLogger } from '../utils/logger';
 import { diffFromSheet, sameOrder, sheetOf, type JournalStore, type SheetRow } from './store';
 
@@ -45,6 +50,8 @@ export interface JournalStock {
   name: string;
   token: number;
   sector: string | null;
+  /** NSE's size groups it is in (NIFTY50, MIDCAP150 …) — for its size index. */
+  presets?: readonly string[];
 }
 
 export interface JournalDeps {
@@ -57,6 +64,8 @@ export interface JournalDeps {
   liveQuotes: (stocks: JournalStock[]) => Promise<Map<number, { ltp: number; prevClose: number | null }>>;
   /** The last two closes stored on this computer. */
   storedCloses: (tokens: number[]) => Map<number, { date: string; close: number; prevClose: number | null }>;
+  /** An index's daily closes, oldest first (stored on this computer, else from Kite — throws when neither has them). */
+  indexCloses?: (key: string, from: string, to: string) => Promise<Array<{ date: string; close: number }>>;
   /** Reads a sheet's CSV (tests give their own). */
   fetchSheet?: (url: string) => Promise<string>;
   now?: () => number;
@@ -65,6 +74,8 @@ export interface JournalDeps {
 /** A sheet is read again after this long while the app runs (user's call, 2026-12-07: once a day is enough; Read now for sooner). */
 export const SHEET_EVERY_MS = 24 * 3600_000;
 const QUOTE_MS = 30_000;
+/** An index's closes are read again after this long. */
+const BENCH_MS = 30 * 60_000;
 const KITE_RETRY_MS = 60_000;
 const MAX_CSV = 5_000_000;
 const IST_MS = 5.5 * 3600_000;
@@ -97,6 +108,9 @@ export class JournalService {
   private readonly tried = new Map<string, number>();
   private readonly running = new Map<string, Promise<JrSourceStatus>>();
   private readonly quoteCache = new Map<number, { at: number; ltp: number; prevClose: number | null }>();
+  private readonly benchCache = new Map<string, { at: number; from: string; dates: string[]; closes: number[] }>();
+  /** Indices that couldn't be read, and when (not asked again for 5 min). */
+  private readonly benchFailed = new Map<string, number>();
   private kiteDownUntil = 0;
   private ticking = false;
   private matcher: { list: JrStockRef[]; match: JrStockMatcher } | null = null;
@@ -410,5 +424,52 @@ export class JournalService {
       if (c) return { ...base, ltp: c.close, prevClose: c.prevClose, from: 'CLOSE', at: c.date };
       return { ...base, ltp: null, prevClose: null, from: 'NONE', at: null };
     });
+  }
+
+  // ---- each stock's index ----------------------------------------------------------------------------
+
+  /**
+   * Each stock's size and sector index, and the daily closes of those indices (and Nifty 50 / 500) from a week
+   * before `from` (so the buy day has a close on or before it) to today. Kept 30 min.
+   */
+  async benchmarks(symbols: string[], from: string): Promise<JrBenchmarks> {
+    const wanted = [...new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))].slice(0, 1000);
+    const found = wanted.length ? await this.deps.findStocks(wanted) : new Map<string, JournalStock>();
+    const stocks: JrBenchmarks['stocks'] = {};
+    const keys = new Set<string>(JR_MARKET_INDICES);
+    for (const sym of wanted) {
+      const s = found.get(sym);
+      const size = sizeIndexOf(s?.presets);
+      const sector = sectorIndexOf(s?.sector);
+      stocks[sym] = { size, sector };
+      keys.add(size);
+      if (sector) keys.add(sector);
+    }
+    const today = this.today();
+    const start = new Date(Date.parse(`${from}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+    const indices: JrBenchmarks['indices'] = {};
+    const missing: string[] = [];
+    for (const key of keys) {
+      let c = this.benchCache.get(key);
+      const failed = this.benchFailed.get(key);
+      if ((!c || c.from > start || this.now() - c.at > BENCH_MS) && !(failed !== undefined && this.now() - failed < 5 * 60_000)) {
+        try {
+          if (!this.deps.indexCloses) throw new Error('no index closes');
+          const rows = await this.deps.indexCloses(key, start, today);
+          c = { at: this.now(), from: start, dates: rows.map((r) => r.date), closes: rows.map((r) => r.close) };
+          this.benchCache.set(key, c);
+          this.benchFailed.delete(key);
+        } catch (err) {
+          this.benchFailed.set(key, this.now());
+          log.debug({ key, err: err instanceof Error ? err.message : String(err) }, 'index closes not read');
+        }
+      }
+      if (!c) {
+        missing.push(key);
+        continue;
+      }
+      indices[key] = { key, name: EQ_INDICES[key]?.name ?? key, dates: c.dates, closes: c.closes };
+    }
+    return { stocks, indices, missing };
   }
 }

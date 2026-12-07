@@ -9,7 +9,8 @@ import { JR_CHARGE_LINES, names, type JrCharges, type JrCheck, type JrOrder, typ
 import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { IconButton } from '../components/ui';
-import { downloadCsv, inr, num, shortDate } from '../equity/format';
+import { downloadCsv, num, shortDate } from '../equity/format';
+import { inr, price, qty, rupees } from './hide';
 import { jrApi } from './api';
 import { J } from './help';
 import { CsvButton, Heads, td } from './parts';
@@ -163,14 +164,14 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                   <td className={clsx(td, 'font-sans')}>
                     <ListedCell listed={r.listed !== false} ids={[r.id]} editor={editor} />
                   </td>
-                  <td className={clsx(td, 'text-right text-slate-200')}>{r.action === 'MOVE' ? '' : num(r.qty, 0)}</td>
-                  <td className={clsx(td, 'text-right text-slate-300')}>{r.action === 'MOVE' ? '' : num(r.price)}</td>
+                  <td className={clsx(td, 'text-right text-slate-200')}>{r.action === 'MOVE' ? '' : qty(r.qty)}</td>
+                  <td className={clsx(td, 'text-right text-slate-300')}>{r.action === 'MOVE' ? '' : price(r.price)}</td>
                   <td className={clsx(td, 'text-right text-slate-400')}>{r.action === 'MOVE' ? '' : inr(r.qty * r.price, 0)}</td>
                   <td className={clsx(td, 'text-right text-slate-400')}>
                     <RowCharges c={d.charges.get(r.id)} />
                   </td>
-                  <td className={clsx(td, 'text-right text-slate-400')}>{num(r.stopLoss)}</td>
-                  <td className={clsx(td, 'text-right text-slate-400')}>{num(r.target)}</td>
+                  <td className={clsx(td, 'text-right text-slate-400')}>{price(r.stopLoss)}</td>
+                  <td className={clsx(td, 'text-right text-slate-400')}>{price(r.target)}</td>
                   <td className={clsx(td, 'font-sans')}>
                     <PickCell kind="strategy" value={r.strategy ? nm.strategy(r.strategy) : null} settings={settings} ids={[r.id]} rows={[r]} editor={editor} />
                   </td>
@@ -206,7 +207,7 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                     {(() => {
                       const p = r.action !== 'MOVE' ? d.openTradeOf.get(r.id) : undefined;
                       return p ? (
-                        <Tooltip content={{ ...J.trade.squareOff, note: `Open now: ${p.direction === 'LONG' ? '' : 'short '}${num(p.qty, 0)} ${p.symbol} in ${p.account}. ${J.trade.squareOff.note}` }}>
+                        <Tooltip content={{ ...J.trade.squareOff, note: `Open now: ${p.direction === 'LONG' ? '' : 'short '}${qty(p.qty)} ${p.symbol} in ${p.account}. ${J.trade.squareOff.note}` }}>
                           <button type="button" className="btn-ghost whitespace-nowrap px-2 py-0.5 text-[11px]" onClick={() => onTrade(squareOffOf(p), heldOf(p))}>
                             Square off
                           </button>
@@ -222,7 +223,7 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
                           help={J.form.remove}
                           disabled={remove.isPending}
                           onClick={() => {
-                            if (window.confirm(`Delete this row — ${ACTION[r.action]} ${r.symbol}${r.action === 'MOVE' ? '' : ` ${r.qty} @ ${r.price}`} on ${shortDate(r.date)}?`)) remove.mutate(r.id);
+                            if (window.confirm(`Delete this row — ${ACTION[r.action]} ${r.symbol}${r.action === 'MOVE' ? '' : ` ${qty(r.qty)} @ ${price(r.price)}`} on ${shortDate(r.date)}?`)) remove.mutate(r.id);
                           }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -268,7 +269,7 @@ const LINE_LABEL: Record<(typeof JR_CHARGE_LINES)[number], string> = { brokerage
 /** A row's charges, each one in the tooltip. */
 function RowCharges({ c }: { c: JrCharges | undefined }) {
   if (!c) return <span className="text-slate-600">—</span>;
-  const parts = JR_CHARGE_LINES.filter((k) => c[k] > 0).map((k) => `${LINE_LABEL[k]} ₹${c[k].toFixed(2)}`);
+  const parts = JR_CHARGE_LINES.filter((k) => c[k] > 0).map((k) => `${LINE_LABEL[k]} ${rupees(c[k])}`);
   return (
     <Tooltip content={{ ...J.charges.row, note: parts.join(' · ') || 'Nothing (an IPO allotment).' }}>
       <span>{inr(c.total, 2)}</span>

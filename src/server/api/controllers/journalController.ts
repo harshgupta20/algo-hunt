@@ -40,6 +40,17 @@ export function journalController(ctx: AppContext) {
           .map((s) => s.trim())
           .filter(Boolean),
       ),
+    benchmarks: (req) => {
+      const from = req.query.get('from') ?? '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return Response.json({ error: '“from” must be a date (YYYY-MM-DD)' }, { status: 400 });
+      return svc().benchmarks(
+        (req.query.get('symbols') ?? '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        from,
+      );
+    },
   } satisfies Record<string, Handler>;
   return Object.fromEntries(Object.entries(handlers).map(([k, h]) => [k, wrap(h as Handler)])) as Record<keyof typeof handlers, Handler>;
 }

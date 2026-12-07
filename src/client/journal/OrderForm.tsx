@@ -9,7 +9,8 @@ import { Cell, NumberInput } from '../components/form';
 import { Tooltip, type TooltipContent } from '../components/Tooltip';
 import { Section, Segmented } from '../components/ui';
 import { eqApi } from '../equity/api';
-import { inr, istToday } from '../equity/format';
+import { istToday } from '../equity/format';
+import { inr, qty } from './hide';
 import { jrApi } from './api';
 import { J } from './help';
 import { sheetChanges } from './edit';
@@ -113,7 +114,7 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
           {holding && (
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-ink-700/60 bg-ink-950/40 px-3 py-2 text-xs text-slate-300">
               <span>
-                Holding <span className="font-semibold text-slate-100">{holding.qty.toLocaleString('en-IN')}</span> {holding.symbol} in {holding.account}
+                Holding <span className="font-semibold text-slate-100">{qty(holding.qty)}</span> {holding.symbol} in {holding.account}
                 {holding.avg !== null && <> at avg {inr(holding.avg, 2)}</>}
                 {holding.ltp !== null && <> · price {inr(holding.ltp, 2)}</>}
                 {holding.avg !== null && o.action === 'SELL' && o.price > 0 && o.qty > 0 && (
@@ -131,13 +132,13 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
                 <span className="ml-auto flex items-center gap-1">
                   <Tooltip content={J.trade.all}>
                     <button type="button" aria-pressed={o.qty === holding.qty} className={clsx('py-0.5 text-[11px]', o.qty === holding.qty ? 'btn-primary' : 'btn-ghost')} onClick={() => set({ qty: holding.qty })}>
-                      All {holding.qty.toLocaleString('en-IN')}
+                      All {qty(holding.qty)}
                     </button>
                   </Tooltip>
                   {holding.qty > 1 && (
                     <Tooltip content={J.trade.half}>
                       <button type="button" aria-pressed={o.qty === Math.floor(holding.qty / 2)} className={clsx('py-0.5 text-[11px]', o.qty === Math.floor(holding.qty / 2) ? 'btn-primary' : 'btn-ghost')} onClick={() => set({ qty: Math.floor(holding.qty / 2) })}>
-                        Half {Math.floor(holding.qty / 2).toLocaleString('en-IN')}
+                        Half {qty(Math.floor(holding.qty / 2))}
                       </button>
                     </Tooltip>
                   )}
@@ -313,7 +314,7 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
               </button>
             </Tooltip>
             {!o.symbol && search.trim() && <span className="text-[11px] text-warn">Pick the stock from the list</span>}
-            {holding && o.action === 'SELL' && o.qty > holding.qty && <span className="text-[11px] text-warn">More than the {holding.qty} held</span>}
+            {holding && o.action === 'SELL' && o.qty > holding.qty && <span className="text-[11px] text-warn">More than the {qty(holding.qty)} held</span>}
             {prefill && !order && <span className="text-[11px] text-slate-500">Entered here — don’t also send it in your Google Form (it would count twice).</span>}
             {save.error && <span className="text-xs text-bear">{(save.error as Error).message}</span>}
           </div>
