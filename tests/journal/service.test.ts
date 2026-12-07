@@ -81,7 +81,7 @@ describe('journal service', () => {
     t.setCsv(['01/12/2026 10:00:00,01/12/2026,Main account,Buy,TCS,12,3400,3300,,Swing,,', '03/12/2026 10:00:00,03/12/2026,Main account,Sell,TCS,12,3600,,,,,', '04/12/2026 10:00:00,04/12/2026,Main account,Buy,NOSUCH,1,10,,,,,']);
     st = await t.svc.sync('s1');
     expect(st).toMatchObject({ added: 2, changed: 1, removed: 1 });
-    expect(st.issues).toEqual([{ row: 4, level: 'CHECK', message: expect.stringMatching(/“NOSUCH” — no NSE \/ BSE stock found/) }]);
+    expect(st.issues).toEqual([{ row: 4, level: 'CHECK', stock: true, message: expect.stringMatching(/“NOSUCH” — no NSE \/ BSE stock found/) }]);
     orders = (await t.svc.state()).orders;
     expect(orders.map((o) => [o.symbol, o.action, o.qty])).toEqual([
       ['TCS', 'BUY', 12],
@@ -246,5 +246,31 @@ describe('journal service', () => {
     o = await t.svc.updateOrder(o.id, { ...o, ...o.sheet! });
     expect([o.edited, o.sheet, o.qty, o.price, o.strategy]).toEqual([null, null, 12, 3400, 'Swing']);
     await expect(t.svc.removeOrder(o.id)).rejects.toThrow(/delete it in the sheet/);
+  });
+
+  it('unlisted shares: any name, never asked about; the tick: a row left out of the figures (sheet rows too, kept over reads)', async () => {
+    const t = setup(true);
+    // Entered here: an unlisted share takes any name
+    await expect(t.svc.addOrder({ ...order, symbol: 'NSE India pre-IPO' })).rejects.toThrow(/isn’t an NSE \/ BSE stock/);
+    const u = await t.svc.addOrder({ ...order, symbol: 'NSE India  pre-IPO', listed: false, qty: 50, price: 1800 });
+    expect([u.symbol, u.listed, u.counted]).toEqual(['NSE INDIA PRE-IPO', false, undefined]);
+
+    // From the sheet: marked unlisted here → not asked about at the next read; switched off → counted: false, kept
+    await t.svc.saveSettings({ ...(await t.svc.settings()), sources: [{ id: 's1', name: 'Form', url: URL1, enabled: true }] });
+    t.setCsv(['01/12/2026 10:00:00,01/12/2026,Main account,Buy,HDB Financial unlisted,100,700,,,,,', '02/12/2026 10:00:00,02/12/2026,Main account,Buy,Reliance,5,1500,,,,,']);
+    let st = await t.svc.sync('s1');
+    expect(st.guesses.map((g) => g.text)).toEqual(['HDB FINANCIAL UNLISTED']);
+    const row = (await t.svc.state()).orders.find((o) => o.source === 'SHEET' && o.qty === 100)!;
+    const rel = (await t.svc.state()).orders.find((o) => o.source === 'SHEET' && o.qty === 5)!;
+    await t.svc.editRows([row.id], { listed: false });
+    await t.svc.editRows([rel.id], { counted: false });
+    st = await t.svc.sync('s1');
+    expect(st.guesses).toEqual([]);
+    expect(st.issues).toEqual([]);
+    const after = (await t.svc.state()).orders;
+    expect(after.find((o) => o.id === row.id)!.edited).toEqual({ listed: false });
+    expect(after.find((o) => o.id === rel.id)!.edited).toEqual({ counted: false });
+    // switched on again = the sheet's own value: no change left
+    expect((await t.svc.editRows([rel.id], { counted: true }))[0]!.edited).toBeNull();
   });
 });

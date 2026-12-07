@@ -70,7 +70,7 @@ stored ([equity.md](equity.md)).
 | Table | Purpose |
 | --- | --- |
 | `jr_settings` | One row (`id = 'main'`): `data` JSON — accounts (name, broker, capital, old names), strategies, setups, the trader's own dropdowns, Google Sheet links, date order, the trader's stock names (`stockNames`: "RIL" → RELIANCE) |
-| `jr_orders` | Each Buy / Sell / stop-loss change: `source` (`APP` entered in the app, `SHEET` a sheet row), `source_id` (the sheet link's id), `source_key` (the row's Timestamp; unique per sheet), `source_row`, `data` JSON (`JrOrderInput`), `overrides` JSON (018: a sheet row corrected in the app — the fields that differ from the sheet, laid over `data` and kept when the sheet is read again; `{}` = none) |
+| `jr_orders` | Each Buy / Sell / stop-loss change: `source` (`APP` entered in the app, `SHEET` a sheet row), `source_id` (the sheet link's id), `source_key` (the row's Timestamp; unique per sheet), `source_row`, `data` JSON (`JrOrderInput`; `listed: false` / `counted: false` only when switched off — no migration needed), `overrides` JSON (018: a sheet row corrected in the app — the fields that differ from the sheet, laid over `data` and kept when the sheet is read again; `{}` = none) |
 
 Both are read once per process and served from memory; writes go to the database first. A sheet is read from Google
 every 15 minutes while the app runs (never from the database) and only the rows that changed are written. Sheet

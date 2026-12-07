@@ -50,6 +50,8 @@ export function diffFromSheet(sheet: JrOrderInput, next: JrRowEdit): JrRowEdit {
     tags: (a, b) => JSON.stringify(a.map(norm).sort()) === JSON.stringify(b.map(norm).sort()),
     fields: (a, b) => JSON.stringify(Object.entries(a).filter(([, v]) => v).sort()) === JSON.stringify(Object.entries(b).filter(([, v]) => v).sort()),
     comments: (a, b) => norm(a) === norm(b),
+    listed: (a, b) => (a ?? true) === (b ?? true),
+    counted: (a, b) => (a ?? true) === (b ?? true),
   };
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(same) as Array<keyof JrOrderInput>) {
@@ -60,7 +62,7 @@ export function diffFromSheet(sheet: JrOrderInput, next: JrRowEdit): JrRowEdit {
 }
 
 /** The row as the sheet has it — what a new read of the sheet is compared with. */
-export const sheetOf = (o: JrOrder): JrOrderInput => (o.sheet ? { ...o, ...o.sheet } : o);
+export const sheetOf = (o: JrOrder): JrOrderInput => o.sheet ?? o;
 
 const clone = <T>(x: T): T => structuredClone(x);
 const byDate = (a: JrOrder, b: JrOrder) => (a.date === b.date ? (a.createdAt < b.createdAt ? -1 : 1) : a.date < b.date ? -1 : 1);
@@ -80,6 +82,9 @@ export function orderData(o: JrOrderInput): JrOrderInput {
     tags: [...o.tags],
     fields: { ...o.fields },
     comments: o.comments,
+    // only when not the default (most rows: listed and counted)
+    ...(o.listed === false ? { listed: false } : {}),
+    ...(o.counted === false ? { counted: false } : {}),
   };
 }
 
@@ -99,7 +104,9 @@ export function sameOrder(a: JrOrderInput, b: JrOrderInput): boolean {
     a.strategy === b.strategy &&
     a.comments === b.comments &&
     a.tags.join('\u0000') === b.tags.join('\u0000') &&
-    JSON.stringify(fa) === JSON.stringify(fb)
+    JSON.stringify(fa) === JSON.stringify(fb) &&
+    (a.listed ?? true) === (b.listed ?? true) &&
+    (a.counted ?? true) === (b.counted ?? true)
   );
 }
 

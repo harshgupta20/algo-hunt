@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import type { JrOrder, JrOrderInput, JrSettings } from '@/shared/journal';
 import { Cell, NumberInput } from '../components/form';
-import { Tooltip } from '../components/Tooltip';
+import { Tooltip, type TooltipContent } from '../components/Tooltip';
 import { Section, Segmented } from '../components/ui';
 import { eqApi } from '../equity/api';
 import { inr, istToday } from '../equity/format';
@@ -77,6 +77,8 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
     },
   });
   const move = o.action === 'MOVE';
+  const unlisted = o.listed === false;
+  const counted = o.counted !== false;
   const accounts = settings.accounts.filter((a) => !a.archived || a.name === o.account);
   const strategies = settings.strategies.filter((s) => !s.archived || s.name === o.strategy);
   const tags = settings.tags.filter((t) => !t.archived || o.tags.includes(t.name));
@@ -174,15 +176,16 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
               <input
                 aria-label="Stock"
                 className="input w-52 py-1 text-xs"
-                placeholder="TATAMOTORS, Infosys…"
+                placeholder={unlisted ? 'Name of the share' : 'TATAMOTORS, Infosys…'}
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
+                  if (unlisted) return set({ symbol: e.target.value.trim() });
                   setPicked(false);
                   set({ symbol: '' });
                 }}
               />
-              {!picked && search.trim() && (
+              {!unlisted && !picked && search.trim() && (
                 <div className="absolute left-0 top-full z-20 mt-1 max-h-64 w-80 overflow-y-auto rounded-lg border border-ink-700 bg-ink-900 shadow-lg">
                   {results.data?.stocks
                     .filter((s) => !s.index)
@@ -271,6 +274,23 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
               </Cell>
             ))}
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <OnOff
+              label="Unlisted share"
+              on={unlisted}
+              help={J.list.formListed}
+              onClick={() => {
+                if (unlisted) {
+                  set({ listed: true, symbol: '' });
+                  setPicked(false);
+                } else {
+                  set({ listed: false, symbol: search.trim() });
+                  setPicked(true);
+                }
+              }}
+            />
+            <OnOff label="Count in the figures" on={counted} help={J.list.formCount} onClick={() => set({ counted: !counted })} />
+          </div>
           <Cell label="Comments" help={J.form.comments}>
             <textarea aria-label="Comments" rows={2} className="input w-full max-w-2xl py-1 text-xs" placeholder="optional" value={o.comments ?? ''} onChange={(e) => set({ comments: e.target.value || null })} />
           </Cell>
@@ -298,5 +318,22 @@ export function OrderForm({ settings, order, prefill, held, onClose }: { setting
         </div>
       </Section>
     </div>
+  );
+}
+
+/** A one-click ON / OFF card. */
+function OnOff({ label, on, help, onClick }: { label: string; on: boolean; help: TooltipContent; onClick: () => void }) {
+  return (
+    <Tooltip content={help}>
+      <button
+        type="button"
+        aria-pressed={on}
+        className={clsx('flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs', on ? 'border-accent/60 bg-accent/10 text-slate-100' : 'border-ink-700 text-slate-400 hover:border-ink-600')}
+        onClick={onClick}
+      >
+        {label}
+        <span className={clsx('rounded px-1 text-[10px] font-semibold', on ? 'bg-accent/30 text-slate-100' : 'bg-ink-800 text-slate-500')}>{on ? 'ON' : 'OFF'}</span>
+      </button>
+    </Tooltip>
   );
 }

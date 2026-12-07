@@ -12,13 +12,14 @@ import { downloadCsv, inr, num, pct, pnlClass, shortDate, tradingViewUrl } from 
 import { J } from './help';
 import { CsvButton, Heads, Pnl, rText, td } from './parts';
 import type { JournalData } from './useJournal';
-import { PickCell, useRowEdit } from './edit';
+import { CountCell, ListedCell, PickCell, useRowEdit } from './edit';
 import type { Held } from './OrderForm';
 
 const pctOpen = (p: JrPosition) => (p.avgOpen && p.ltp !== null ? ((p.ltp - p.avgOpen) / p.avgOpen) * 100 * (p.direction === 'LONG' ? 1 : -1) : null);
 
 function columns(capital: number | null, fieldNames: string[]): Column<JrPosition>[] {
   return [
+    { key: 'count', label: 'Count', help: J.list.countTrade, noSort: true },
     {
       key: 'stock',
       label: 'Stock',
@@ -28,6 +29,7 @@ function columns(capital: number | null, fieldNames: string[]): Column<JrPositio
         { key: 'sector', label: 'Sector', type: 'enum', value: (p) => p.sector },
       ],
     },
+    { key: 'listed', label: 'Listed', help: J.list.listed, type: 'enum', value: (p) => (p.listed ? 'Listed' : 'Unlisted') },
     { key: 'act', label: '', help: J.trade.squareOff, noSort: true },
     { key: 'account', label: 'Account', help: J.col.account, type: 'enum', value: (p) => p.account },
     { key: 'strategy', label: 'Strategy', help: J.col.strategy, type: 'enum', value: (p) => p.strategy },
@@ -68,11 +70,13 @@ const EXPOSURE: Array<{ value: JrGroupBy; label: string }> = [
 
 export const heldOf = (p: JrPosition): Held => ({ account: p.account, symbol: p.symbol, qty: p.qty, avg: p.avgOpen, ltp: p.ltp });
 /** The row that closes all of a holding at today's price. */
-export const squareOffOf = (p: JrPosition): Partial<JrOrderInput> => ({ account: p.account, symbol: p.symbol, strategy: p.strategy, action: p.direction === 'LONG' ? 'SELL' : 'BUY', qty: p.qty, price: p.ltp ?? 0 });
+export const squareOffOf = (p: JrPosition): Partial<JrOrderInput> => ({ account: p.account, symbol: p.symbol, strategy: p.strategy, ...unlistedOf(p), action: p.direction === 'LONG' ? 'SELL' : 'BUY', qty: p.qty, price: p.ltp ?? 0 });
+/** An unlisted holding's rows stay unlisted (its name isn't looked up). */
+const unlistedOf = (p: JrPosition): Partial<JrOrderInput> => (p.listed ? {} : { listed: false });
 
 /** Square off · Buy more · Move SL for a holding (the form opens filled in). */
 export function TradeActions({ p, onTrade }: { p: JrPosition; onTrade: (prefill: Partial<JrOrderInput>, held?: Held) => void }) {
-  const base = { account: p.account, symbol: p.symbol, strategy: p.strategy };
+  const base = { account: p.account, symbol: p.symbol, strategy: p.strategy, ...unlistedOf(p) };
   return (
     <span className="flex items-center gap-1">
       <Tooltip content={J.trade.squareOff}>
@@ -118,8 +122,8 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
   const csv = () =>
     downloadCsv(
       'journal-holdings.csv',
-      ['Stock', 'Name', 'Sector', 'Account', 'Strategy', 'Setups', 'Bought', 'Days', 'Shares', 'Avg cost', 'Price', 'Price from', 'Value', 'Open P&L', 'Open %', 'Today', 'Booked', 'Stop-loss', 'To stop %', 'Target', 'To target %', 'If stop hit', 'Risk now', 'R'],
-      table.rows.map((p) => [p.symbol, p.name ?? '', p.sector ?? '', p.account, p.strategy ?? '', p.tags.join(', '), p.openDate, p.days, p.qty, p.avgOpen ?? '', p.ltp ?? '', p.priceFrom, p.value ?? '', p.unrealized ?? '', pctOpen(p) ?? '', p.dayChange ?? '', p.realized, p.stop ?? '', p.toStopPct ?? '', p.target ?? '', p.toTargetPct ?? '', p.atStop ?? '', p.riskNow ?? '', p.r ?? '']),
+      ['Stock', 'Name', 'Sector', 'Listed', 'Account', 'Strategy', 'Setups', 'Bought', 'Days', 'Shares', 'Avg cost', 'Price', 'Price from', 'Value', 'Open P&L', 'Open %', 'Today', 'Booked', 'Stop-loss', 'To stop %', 'Target', 'To target %', 'If stop hit', 'Risk now', 'R'],
+      table.rows.map((p) => [p.symbol, p.name ?? '', p.sector ?? '', p.listed ? 'Listed' : 'Unlisted', p.account, p.strategy ?? '', p.tags.join(', '), p.openDate, p.days, p.qty, p.avgOpen ?? '', p.ltp ?? '', p.priceFrom, p.value ?? '', p.unrealized ?? '', pctOpen(p) ?? '', p.dayChange ?? '', p.realized, p.stop ?? '', p.toStopPct ?? '', p.target ?? '', p.toTargetPct ?? '', p.atStop ?? '', p.riskNow ?? '', p.r ?? '']),
     );
 
   return (
@@ -146,11 +150,14 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
             <tbody className="divide-y divide-ink-700/50">
               <NoMatchRow table={table} colSpan={cols.length} />
               {table.rows.map((p) => {
-                const tv = tradingViewUrl(p.symbol, '1d');
+                const tv = p.listed ? tradingViewUrl(p.symbol, '1d') : null;
                 const op = pctOpen(p);
                 const below = p.stop !== null && p.ltp !== null && (p.ltp - p.stop) * (p.direction === 'LONG' ? 1 : -1) <= 0;
                 return (
                   <tr key={p.key} className="hover:bg-ink-800/40">
+                    <td className={clsx(td, 'text-center')}>
+                      <CountCell counted ids={p.orderIds} editor={editor} help={J.list.countTrade} />
+                    </td>
                     <td className={clsx(td, 'font-sans')}>
                       <Tooltip content={{ title: p.symbol, body: tv ? 'Open its chart on TradingView.' : 'No chart link for this stock.', note: [p.name, p.sector, p.direction === 'SHORT' ? 'Sold with none held — see Rows to check' : null].filter(Boolean).join(' · ') || undefined }}>
                         {tv ? (
@@ -163,6 +170,9 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
                       </Tooltip>
                       {p.direction === 'SHORT' && <span className="ml-1 text-[10px] text-warn">short</span>}
                       <span className="ml-1.5 text-[10px] text-slate-500">{p.sector ?? ''}</span>
+                    </td>
+                    <td className={clsx(td, 'font-sans')}>
+                      <ListedCell listed={p.listed} ids={p.orderIds} editor={editor} />
                     </td>
                     <td className={clsx(td, 'font-sans')}>
                       <TradeActions p={p} onTrade={onTrade} />
@@ -184,7 +194,12 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
                           <span className="ml-1 text-[9px] text-slate-500">close</span>
                         </Tooltip>
                       )}
-                      {p.priceFrom === 'NONE' && (
+                      {p.priceFrom === 'NONE' && !p.listed && (
+                        <Tooltip content={J.list.unlistedPrice}>
+                          <span className="ml-1 text-[9px] text-slate-500">unlisted</span>
+                        </Tooltip>
+                      )}
+                      {p.priceFrom === 'NONE' && p.listed && (
                         <Tooltip content={{ title: 'No price', body: 'The stock isn’t in the NSE / BSE lists under this symbol (check its spelling in Rows), or no price is stored yet — log in to Kite.' }}>
                           <span className="ml-1 text-[9px] text-warn">no price</span>
                         </Tooltip>
@@ -244,6 +259,8 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
         </div>
       </section>
 
+      <NotCounted d={d} editor={editor} />
+
       {open.length > 0 && (
         <section className="card p-4">
           <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -273,5 +290,70 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
         </section>
       )}
     </div>
+  );
+}
+
+const offColumns: Column<JrPosition>[] = [
+  { key: 'count', label: 'Count', help: J.list.countTrade, noSort: true },
+  { key: 'stock', label: 'Stock', help: J.col.stock, type: 'text', value: (p) => p.symbol },
+  { key: 'listed', label: 'Listed', help: J.list.listed, type: 'enum', value: (p) => (p.listed ? 'Listed' : 'Unlisted') },
+  { key: 'account', label: 'Account', help: J.col.account, type: 'enum', value: (p) => p.account },
+  { key: 'strategy', label: 'Strategy', help: J.col.strategy, type: 'enum', value: (p) => p.strategy },
+  { key: 'bought', label: 'Bought', help: J.col.bought, type: 'date', value: (p) => p.openDate },
+  { key: 'qty', label: 'Shares', align: 'right', help: J.col.qty, type: 'number', value: (p) => p.qty },
+  { key: 'cost', label: 'Avg cost', align: 'right', help: J.col.avgCost, type: 'number', unit: '₹', value: (p) => p.avgOpen },
+  { key: 'invested', label: 'Cost', align: 'right', help: { title: 'Cost', body: 'Shares × average cost.' }, type: 'number', unit: '₹', value: (p) => p.openCost },
+  { key: 'value', label: 'Value', align: 'right', help: J.col.value, type: 'number', unit: '₹', value: (p) => p.value },
+  { key: 'pnl', label: 'Open P&L', align: 'right', help: J.col.openPnl, type: 'number', unit: '₹', signed: true, value: (p) => p.unrealized },
+];
+
+/** Holdings unticked: kept, left out of every figure — tick one to count it again. */
+function NotCounted({ d, editor }: { d: JournalData; editor: ReturnType<typeof useRowEdit> }) {
+  const off = useMemo(() => d.offShown.filter((p) => p.open), [d.offShown]);
+  const table = useTable(off, offColumns, { sort: { key: 'invested', desc: true } });
+  if (!off.length) return null;
+  const cost = off.reduce((a, p) => a + p.openCost, 0);
+  return (
+    <section className="card overflow-hidden">
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2">
+        <h3 className="ui-section-title text-sm font-semibold text-slate-200">Not counted</h3>
+        <InfoTip content={J.list.notCounted} />
+        <span className="text-xs text-slate-400">
+          {off.length} holding{off.length === 1 ? '' : 's'} · cost {compactInr(cost)} · left out of every figure
+        </span>
+      </div>
+      <div className="overflow-x-auto">
+        <FilterSummary table={table} noun="holdings" />
+        <table className="w-full text-xs">
+          <thead className="bg-ink-850 text-[10px] text-slate-500">
+            <Heads table={table} />
+          </thead>
+          <tbody className="divide-y divide-ink-700/50">
+            <NoMatchRow table={table} colSpan={offColumns.length} />
+            {table.rows.map((p) => (
+              <tr key={p.key} className="text-slate-400 hover:bg-ink-800/40">
+                <td className={clsx(td, 'text-center')}>
+                  <CountCell counted={false} ids={p.orderIds} editor={editor} help={{ ...J.list.countTrade, body: 'Tick to count this holding (all its rows) in every figure again.' }} />
+                </td>
+                <td className={clsx(td, 'font-sans font-medium text-slate-300')}>{p.symbol}</td>
+                <td className={clsx(td, 'font-sans')}>
+                  <ListedCell listed={p.listed} ids={p.orderIds} editor={editor} />
+                </td>
+                <td className={clsx(td, 'font-sans')}>{p.account}</td>
+                <td className={clsx(td, 'font-sans')}>{p.strategy ?? '—'}</td>
+                <td className={td}>{shortDate(p.openDate)}</td>
+                <td className={clsx(td, 'text-right')}>{num(p.qty, 0)}</td>
+                <td className={clsx(td, 'text-right')}>{num(p.avgOpen)}</td>
+                <td className={clsx(td, 'text-right')}>{inr(p.openCost, 0)}</td>
+                <td className={clsx(td, 'text-right')}>{p.value === null ? '—' : inr(p.value, 0)}</td>
+                <td className={clsx(td, 'text-right')}>
+                  <Pnl v={p.unrealized} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

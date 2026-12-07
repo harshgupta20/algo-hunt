@@ -49,6 +49,8 @@ const LABEL: Record<keyof JrOrderInput, string> = {
   tags: 'Setups',
   fields: 'Your dropdowns',
   comments: 'Comments',
+  listed: 'Listed',
+  counted: 'Counted',
 };
 const show = (v: unknown): string =>
   v === null || v === undefined || v === '' ? '—' : Array.isArray(v) ? v.join(', ') || '—' : typeof v === 'object' ? Object.entries(v as Record<string, string>).map(([k, x]) => `${k}: ${x}`).join(', ') || '—' : String(v);
@@ -56,7 +58,8 @@ const show = (v: unknown): string =>
 /** A sheet row changed here: each change as "Qty 10 → 12" (the sheet's value → the journal's). */
 export function sheetChanges(o: JrOrder): string[] {
   if (!o.edited || !o.sheet) return [];
-  return (Object.keys(o.edited) as Array<keyof JrOrderInput>).filter((k) => k in LABEL).map((k) => `${LABEL[k]} ${show(o.sheet![k])} → ${show(o[k])}`);
+  const value = (k: keyof JrOrderInput, v: unknown) => (k === 'listed' ? ((v ?? true) ? 'listed' : 'unlisted') : k === 'counted' ? ((v ?? true) ? 'on' : 'off') : show(v));
+  return (Object.keys(o.edited) as Array<keyof JrOrderInput>).filter((k) => k in LABEL).map((k) => `${LABEL[k]} ${value(k, o.sheet![k])} → ${value(k, o[k])}`);
 }
 
 const NEW = '\u0000new';
@@ -130,6 +133,43 @@ export function PickCell({
         </select>
         {changedHere.length > 0 && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />}
       </span>
+    </Tooltip>
+  );
+}
+
+/** Listed / Unlisted for a row or a whole trade: one click switches it. */
+export function ListedCell({ listed, ids, editor }: { listed: boolean; ids: string[]; editor: ReturnType<typeof useRowEdit> }) {
+  return (
+    <Tooltip content={{ ...J.list.listed, note: ids.length > 1 ? `Click to switch all ${ids.length} rows of this trade.` : J.list.listed.note }}>
+      <button
+        type="button"
+        aria-pressed={!listed}
+        disabled={editor.pending}
+        className={clsx('rounded border px-1.5 py-0.5 text-[10px] font-medium', listed ? 'border-ink-600 text-slate-400 hover:border-slate-500' : 'border-slate-400 bg-ink-700 text-slate-100')}
+        onClick={(e) => {
+          e.stopPropagation();
+          editor.edit(ids, { listed: !listed });
+        }}
+      >
+        {listed ? 'Listed' : 'Unlisted'}
+      </button>
+    </Tooltip>
+  );
+}
+
+/** The tick: counted in every figure (on) or left out (off). */
+export function CountCell({ counted, ids, editor, help = J.list.count }: { counted: boolean; ids: string[]; editor: ReturnType<typeof useRowEdit>; help?: TooltipContent }) {
+  return (
+    <Tooltip content={help}>
+      <input
+        type="checkbox"
+        aria-label="Count in the figures"
+        checked={counted}
+        disabled={editor.pending}
+        className="h-3.5 w-3.5 cursor-pointer accent-[rgb(var(--accent))]"
+        onClick={(e) => e.stopPropagation()}
+        onChange={() => editor.edit(ids, { counted: !counted })}
+      />
     </Tooltip>
   );
 }

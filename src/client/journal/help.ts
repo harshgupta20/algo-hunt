@@ -133,6 +133,16 @@ export const J = {
     strategy: { title: 'Strategy', body: 'Pick another strategy — or “+ New strategy…” to add one to your list.', note: 'Click to change.' } satisfies H,
   },
 
+  list: {
+    listed: { title: 'Listed or unlisted', body: 'Listed: an NSE / BSE stock — priced from Kite (or the last stored close). Unlisted: a share not on the exchanges (pre-IPO, a private company) — kept under the name you wrote, never priced or matched to a stock.', note: 'Click to switch. Every row starts as listed.' } satisfies H,
+    count: { title: 'Count in the figures', body: 'Ticked: the row is in every figure — holdings, P&L, % return, risk, strategy analysis. Unticked: it stays in the journal (Rows, and “Not counted” under Holdings) but is left out of every figure.', note: 'Click to switch. Every row starts ticked.' } satisfies H,
+    countTrade: { title: 'Count in the figures', body: 'Untick to leave this holding (all its rows) out of every figure — holdings, P&L, % return, risk, strategy analysis. It moves to “Not counted” below, where you can tick it back.', note: 'Every row starts ticked.' } satisfies H,
+    notCounted: { title: 'Not counted', body: 'Holdings you unticked — e.g. unlisted shares. Kept in the journal, left out of every figure. Tick one to count it again.' } satisfies H,
+    unlistedPrice: { title: 'Unlisted', body: 'Not on NSE / BSE — no price, so its value is its cost and it has no open P&L.' } satisfies H,
+    formListed: { title: 'Unlisted share', body: 'On: a share not on NSE / BSE (pre-IPO, a private company) — type its name as you like; it isn’t matched to a stock or priced.' } satisfies H,
+    formCount: { title: 'Count in the figures', body: 'On (the default): the row is in every figure. Off: kept in the journal, left out of every figure — e.g. an unlisted share.' } satisfies H,
+  },
+
   trade: {
     squareOff: { title: 'Square off', body: 'Sell what’s held (all of it, or type a part) — opens the form filled in: account, stock, shares, today’s price. Check the price and save.', note: 'Entered here — don’t also send this Sell in your Google Form, or it counts twice.' } satisfies H,
     add: { title: 'Buy more', body: 'Add to this holding — opens the form filled in with the stock, account and stop-loss.' } satisfies H,

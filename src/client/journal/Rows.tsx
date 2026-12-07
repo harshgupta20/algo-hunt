@@ -14,7 +14,7 @@ import { jrApi } from './api';
 import { J } from './help';
 import { CsvButton, Heads, td } from './parts';
 import { JR_STATE_KEY, type JournalData } from './useJournal';
-import { PickCell, sheetChanges, useRowEdit } from './edit';
+import { CountCell, ListedCell, PickCell, sheetChanges, useRowEdit } from './edit';
 import { heldOf, squareOffOf } from './Holdings';
 import type { Held } from './OrderForm';
 
@@ -28,10 +28,12 @@ interface Row extends JrOrder {
 
 function columns(fieldNames: string[]): Column<Row>[] {
   return [
+    { key: 'count', label: 'Count', help: J.list.count, type: 'enum', value: (r) => (r.counted === false ? 'Not counted' : 'Counted'), order: ['Counted', 'Not counted'] },
     { key: 'date', label: 'Date', help: J.col.date, type: 'date', value: (r) => r.date },
     { key: 'account', label: 'Account', help: J.col.account, type: 'enum', value: (r) => r.accountName },
     { key: 'action', label: 'Action', help: J.col.action, type: 'enum', value: (r) => ACTION[r.action], order: Object.values(ACTION) },
     { key: 'stock', label: 'Stock', help: J.col.stock, type: 'text', value: (r) => r.symbol },
+    { key: 'listed', label: 'Listed', help: J.list.listed, type: 'enum', value: (r) => (r.listed === false ? 'Unlisted' : 'Listed') },
     { key: 'qty', label: 'Qty', align: 'right', help: J.form.qty, type: 'number', value: (r) => (r.action === 'MOVE' ? null : r.qty) },
     { key: 'price', label: 'Price', align: 'right', help: J.col.price, type: 'number', unit: '₹', value: (r) => (r.action === 'MOVE' ? null : r.price) },
     { key: 'amount', label: 'Amount', align: 'right', help: J.col.amount, type: 'number', unit: '₹', value: (r) => (r.action === 'MOVE' ? null : r.qty * r.price) },
@@ -85,8 +87,8 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
   const csv = () =>
     downloadCsv(
       'journal-rows.csv',
-      ['Date', 'Account', 'Action', 'Stock', 'Quantity', 'Price', 'Stop loss', 'Target', 'Strategy', 'Setups', ...fieldNames, 'Comments', 'From'],
-      table.rows.map((r) => [r.date, r.accountName, ACTION[r.action], r.symbol, r.action === 'MOVE' ? '' : r.qty, r.action === 'MOVE' ? '' : r.price, r.stopLoss ?? '', r.target ?? '', r.strategy ?? '', r.tags.join(', '), ...fieldNames.map((f) => r.fields[f] ?? ''), r.comments ?? '', r.source === 'APP' ? 'App' : `${r.sourceName} row ${r.row ?? ''}`]),
+      ['Date', 'Account', 'Action', 'Stock', 'Quantity', 'Price', 'Stop loss', 'Target', 'Strategy', 'Setups', ...fieldNames, 'Comments', 'From', 'Listed', 'Counted'],
+      table.rows.map((r) => [r.date, r.accountName, ACTION[r.action], r.symbol, r.action === 'MOVE' ? '' : r.qty, r.action === 'MOVE' ? '' : r.price, r.stopLoss ?? '', r.target ?? '', r.strategy ?? '', r.tags.join(', '), ...fieldNames.map((f) => r.fields[f] ?? ''), r.comments ?? '', r.source === 'APP' ? 'App' : `${r.sourceName} row ${r.row ?? ''}`, r.listed === false ? 'Unlisted' : 'Listed', r.counted === false ? 'No' : 'Yes']),
     );
 
   return (
@@ -126,6 +128,7 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
           <InfoTip content={J.tabs.rows} />
           <span className="text-xs text-slate-400">
             {rows.length} row{rows.length === 1 ? '' : 's'} · {rows.filter((r) => r.source === 'APP').length} entered here · {rows.filter((r) => r.source === 'SHEET').length} from the sheet
+            {rows.some((r) => r.counted === false) && ` · ${rows.filter((r) => r.counted === false).length} not counted`}
           </span>
           <div className="ml-auto">
             <CsvButton onClick={csv} help={{ title: 'Download CSV', body: 'The rows in the list (filters applied) — the same columns as the Google Form, so they can be pasted into the sheet.' }} />
@@ -140,13 +143,19 @@ export function Rows({ d, onEdit, onTrade }: { d: JournalData; onEdit: (o: JrOrd
             <tbody className="divide-y divide-ink-700/50">
               <NoMatchRow table={table} colSpan={cols.length} />
               {table.rows.slice(0, shown).map((r) => (
-                <tr key={r.id} className={clsx('hover:bg-ink-800/40', r.checks.length > 0 && 'bg-warn/5')}>
+                <tr key={r.id} className={clsx('hover:bg-ink-800/40', r.checks.length > 0 && 'bg-warn/5', r.counted === false && 'opacity-50 hover:opacity-100')}>
+                  <td className={clsx(td, 'text-center')}>
+                    <CountCell counted={r.counted !== false} ids={[r.id]} editor={editor} />
+                  </td>
                   <td className={clsx(td, 'text-slate-300')}>{shortDate(r.date)}</td>
                   <td className={clsx(td, 'font-sans')}>
                     <PickCell kind="account" value={r.accountName} settings={settings} ids={[r.id]} rows={[r]} editor={editor} />
                   </td>
                   <td className={clsx(td, 'font-sans font-medium', r.action === 'BUY' ? 'text-bull' : r.action === 'SELL' ? 'text-bear' : 'text-slate-300')}>{ACTION[r.action]}</td>
                   <td className={clsx(td, 'font-sans font-medium text-slate-200')}>{r.symbol}</td>
+                  <td className={clsx(td, 'font-sans')}>
+                    <ListedCell listed={r.listed !== false} ids={[r.id]} editor={editor} />
+                  </td>
                   <td className={clsx(td, 'text-right text-slate-200')}>{r.action === 'MOVE' ? '' : num(r.qty, 0)}</td>
                   <td className={clsx(td, 'text-right text-slate-300')}>{r.action === 'MOVE' ? '' : num(r.price)}</td>
                   <td className={clsx(td, 'text-right text-slate-400')}>{r.action === 'MOVE' ? '' : inr(r.qty * r.price, 0)}</td>

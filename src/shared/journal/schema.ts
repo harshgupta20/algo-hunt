@@ -56,6 +56,8 @@ export const jrOrderInputSchema: z.ZodType<JrOrderInput> = z
     tags: z.array(z.string().trim().min(1).max(80)).max(JR_LIMITS.tags),
     fields: z.record(z.string().max(80), z.string().trim().max(200)),
     comments: z.string().trim().max(4000).nullable().transform((s) => s || null),
+    listed: z.boolean().optional(),
+    counted: z.boolean().optional(),
   })
   .superRefine((o, ctx) => {
     if (o.action === 'MOVE') {
@@ -74,5 +76,7 @@ export const jrEditRowsSchema = z
     ids: z.array(z.string().min(1).max(64)).min(1).max(5000),
     account: z.string().trim().max(80).optional(),
     strategy: z.string().trim().max(80).nullable().optional().transform((s) => (s === undefined ? undefined : s || null)),
+    listed: z.boolean().optional(),
+    counted: z.boolean().optional(),
   })
-  .refine((x) => x.account !== undefined || x.strategy !== undefined, 'Give the account or the strategy');
+  .refine((x) => x.account !== undefined || x.strategy !== undefined || x.listed !== undefined || x.counted !== undefined, 'Give what to change');

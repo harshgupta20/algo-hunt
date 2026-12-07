@@ -99,6 +99,10 @@ export interface JrOrderInput {
   /** The trader's own dropdowns: field name → the value picked. */
   fields: Record<string, string>;
   comments: string | null;
+  /** false: an unlisted share (any name; no price, never matched to NSE / BSE). Absent = listed. */
+  listed?: boolean;
+  /** false: left out of every figure (the row stays, listed under "Not counted"). Absent = counted. */
+  counted?: boolean;
 }
 
 export type JrOrderSource = 'APP' | 'SHEET';
@@ -126,6 +130,8 @@ export interface JrSheetIssue {
   row: number;
   level: 'SKIPPED' | 'CHECK';
   message: string;
+  /** The stock wasn't found (not asked for a row marked unlisted). */
+  stock?: true;
 }
 
 /** The last read of a sheet (kept in memory: it's read again after each restart). */

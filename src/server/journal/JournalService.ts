@@ -186,8 +186,14 @@ export class JournalService {
     return s.symbol;
   }
 
+  /** The stock as kept: an NSE / BSE symbol — or, for an unlisted share, its name as written. */
+  private async stockOf(input: JrOrderInput): Promise<string> {
+    if (input.listed === false) return input.symbol.trim().toUpperCase().replace(/\s+/g, ' ').slice(0, 40);
+    return this.symbolOf(input.symbol);
+  }
+
   async addOrder(input: JrOrderInput): Promise<JrOrder> {
-    return this.deps.store.addOrder({ ...input, ...(input.action === 'MOVE' ? { qty: 0, price: 0 } : {}), symbol: await this.symbolOf(input.symbol) });
+    return this.deps.store.addOrder({ ...input, ...(input.action === 'MOVE' ? { qty: 0, price: 0 } : {}), symbol: await this.stockOf(input) });
   }
 
   private async find(id: string): Promise<JrOrder> {
@@ -202,7 +208,7 @@ export class JournalService {
    */
   async updateOrder(id: string, input: JrOrderInput): Promise<JrOrder> {
     const o = await this.find(id);
-    const next = { ...input, ...(input.action === 'MOVE' ? { qty: 0, price: 0 } : {}), symbol: await this.symbolOf(input.symbol) };
+    const next = { ...input, ...(input.action === 'MOVE' ? { qty: 0, price: 0 } : {}), symbol: await this.stockOf(input) };
     const out = o.source === 'SHEET' ? await this.deps.store.editRow(id, diffFromSheet(sheetOf(o), next)) : await this.deps.store.updateOrder(id, next);
     if (!out) throw new JournalError(404, 'That trade row was removed');
     return out;
@@ -267,7 +273,7 @@ export class JournalService {
         const g = guesses.get(text) ?? guesses.set(text, { text, symbol: s?.symbol ?? null, name: s?.name ?? null, rows: [], others: s?.others ?? [] }).get(text)!;
         g.rows.push(o.row);
       }
-      if (s === null) issues.push({ row: o.row, level: 'CHECK', message: `“${text}” — no NSE / BSE stock found; pick it under “Stock names to confirm” (its price can’t be shown till then)` });
+      if (s === null) issues.push({ row: o.row, level: 'CHECK', stock: true, message: `“${text}” — no NSE / BSE stock found; pick it under “Stock names to confirm” (its price can’t be shown till then)` });
       return { key: o.key, row: o.row, order: s ? { ...o.order, symbol: s.symbol } : o.order };
     });
     issues.sort((a, b) => a.row - b.row);
@@ -317,6 +323,11 @@ export class JournalService {
         }
       }
       const remove = existing.filter((o) => !kept.has(o.id)).map((o) => o.id);
+      // Rows marked unlisted here: their stock isn't asked about
+      const unlisted = new Set(existing.filter((o) => o.listed === false).map((o) => o.sourceKey));
+      const quiet = new Set(r.keyed.filter((k) => unlisted.has(k.key)).map((k) => k.row));
+      const guesses = r.guesses.map((g) => ({ ...g, rows: g.rows.filter((x) => !quiet.has(x)) })).filter((g) => g.rows.length);
+      const issues = r.issues.filter((i) => !(i.stock && quiet.has(i.row)));
       if (add.length || update.length || remove.length) await this.deps.store.applySheet(id, add, update, remove);
       // A change made in the app that the sheet now has too: no longer a change
       for (const u of update) {
@@ -334,9 +345,9 @@ export class JournalService {
         added: add.length,
         changed: update.length,
         removed: remove.length,
-        issues: r.issues,
+        issues,
         columns: r.columns,
-        guesses: r.guesses,
+        guesses,
         dateOrder: r.dateOrder,
         syncing: false,
       };

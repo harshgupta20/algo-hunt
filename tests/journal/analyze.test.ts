@@ -7,6 +7,8 @@ import {
   ALL_TIME,
   bookedCurve,
   buildTrades,
+  countedOrders,
+  uncountedOrders,
   capitalOf,
   defaultJournalSettings,
   discipline,
@@ -215,5 +217,19 @@ describe('the summary and the analysis', () => {
     ]);
     expect(c.at(-1)!.drawdownPct).toBeCloseTo((-3000 / 1_000_000) * 100);
     expect(bookedCurve(pos, ALL_TIME, null).every((p) => p.drawdownPct === 0)).toBe(true);
+  });
+
+  it('rows switched off are left out of the figures; a trade with a row marked unlisted is unlisted', () => {
+    const rows = [
+      o({ date: '2026-11-01', action: 'BUY', symbol: 'TCS', qty: 10, price: 3000 }),
+      o({ date: '2026-11-02', action: 'BUY', symbol: 'NSE INDIA', qty: 50, price: 1800, listed: false }),
+      o({ date: '2026-11-03', action: 'BUY', symbol: 'INFY', qty: 5, price: 1500, counted: false }),
+    ];
+    const on = buildTrades(countedOrders(rows), settings).trades;
+    expect(on.map((t) => [t.symbol, t.listed])).toEqual([
+      ['TCS', true],
+      ['NSE INDIA', false],
+    ]);
+    expect(buildTrades(uncountedOrders(rows), settings).trades.map((t) => t.symbol)).toEqual(['INFY']);
   });
 });

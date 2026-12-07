@@ -35,6 +35,8 @@ export interface JrTrade {
   tags: string[];
   fields: Record<string, string>;
   comments: Array<{ date: string; text: string }>;
+  /** false: an unlisted share (a row of it marked unlisted). */
+  listed: boolean;
   orderIds: string[];
   fills: JrFill[];
   /** Shares held now. */
@@ -91,6 +93,10 @@ interface Draft extends JrTrade {
   exitValue: number;
 }
 
+/** The rows the figures count (a row switched off stays in the rows, under "Not counted"). */
+export const countedOrders = <T extends { counted?: boolean }>(orders: readonly T[]) => orders.filter((o) => o.counted !== false);
+export const uncountedOrders = <T extends { counted?: boolean }>(orders: readonly T[]) => orders.filter((o) => o.counted === false);
+
 export function buildTrades(orders: readonly JrOrder[], settings: Pick<JrSettings, 'accounts' | 'strategies' | 'tags' | 'fields'>): { trades: JrTrade[]; checks: JrCheck[] } {
   const nm = namesOf(settings);
   const checks: JrCheck[] = [];
@@ -129,6 +135,7 @@ export function buildTrades(orders: readonly JrOrder[], settings: Pick<JrSetting
       tags: [],
       fields: {},
       comments: [],
+      listed: true,
       orderIds: [],
       fills: [],
       qty: 0,
@@ -154,6 +161,7 @@ export function buildTrades(orders: readonly JrOrder[], settings: Pick<JrSetting
     });
     const note = (d: Draft, o: JrOrder) => {
       if (!d.orderIds.includes(o.id)) d.orderIds.push(o.id);
+      if (o.listed === false) d.listed = false;
       const s = nm.strategy(o.strategy);
       if (s && !d.strategy) d.strategy = s;
       for (const tag of o.tags) {

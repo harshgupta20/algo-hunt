@@ -57,6 +57,7 @@ function columns(fieldNames: string[]): Column<JrPosition>[] {
 
 export function ClosedTrades({ d, onEdit }: { d: JournalData; onEdit: (o: JrOrder) => void }) {
   const closed = useMemo(() => closedIn(d.shown, d.view), [d.shown, d.view]);
+  const offClosed = useMemo(() => closedIn(d.offShown, d.view).length, [d.offShown, d.view]);
   const fieldNames = useMemo(() => d.settings?.fields.map((f) => f.name) ?? [], [d.settings]);
   const cols = useMemo(() => columns(fieldNames), [fieldNames]);
   const table = useTable(closed, cols, { sort: { key: 'sold', desc: true } });
@@ -82,6 +83,13 @@ export function ClosedTrades({ d, onEdit }: { d: JournalData; onEdit: (o: JrOrde
           {table.rows.length} trade{table.rows.length === 1 ? '' : 's'} · <span className={pnlClass(total)}>{total >= 0 ? '+' : ''}{inr(total, 0)}</span>
           {d.view.from || d.view.to ? ` · closed ${d.view.from ? shortDate(d.view.from) : 'from the start'} → ${d.view.to ? shortDate(d.view.to) : 'today'}` : ''}
         </span>
+        {offClosed > 0 && (
+          <Tooltip content={{ ...J.list.notCounted, body: 'Closed trades whose rows you unticked — left out of every figure. Tick them again in Rows.' }}>
+            <span className="text-[11px] text-slate-500">
+              + {offClosed} not counted
+            </span>
+          </Tooltip>
+        )}
         <div className="ml-auto">
           <CsvButton onClick={csv} help={{ title: 'Download CSV', body: 'The closed trades in the list (filters applied), with their comments.' }} />
         </div>

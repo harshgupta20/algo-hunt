@@ -104,6 +104,22 @@ adds a name to your Setup list on the spot.
   don't undo it. An amber dot marks such a cell, and its tooltip shows what the sheet says. Picking the sheet's value
   again removes the change.
 
+### Listed or unlisted, counted or not
+
+Every row has two switches. Both are on **Rows** (per row) and on **Holdings** (every row of a holding at once).
+
+- **Listed / Unlisted** — every row starts **Listed** (an NSE / BSE stock, priced from Kite or the last stored close).
+  Click it to make it **Unlisted**: a share not on the exchanges (pre-IPO, a private company). An unlisted share
+  keeps the name you wrote, is never matched to a stock or priced (its value is its cost, no open P&L), and the
+  journal doesn't ask about its name in "Stock names to confirm".
+- **Count** (the tick) — every row starts ticked: it's in every figure (holdings, P&L, % return, risk, strategy
+  analysis). Untick it to leave it out of every figure. The row stays in **Rows** (dimmed). Unticked holdings are
+  listed under **Not counted** below the Holdings table, where they can be ticked back; unticked closed trades show
+  as "+ N not counted" next to Closed trades.
+- **Add trade** has the same two as ON / OFF cards: **Unlisted share** (type its name as you like — no stock list)
+  and **Count in the figures**.
+- On a **sheet row** both are kept as the app's change over the sheet, like any other fix.
+
 ### On your phone
 
 1. In the Form (on the computer), click **Send**, open the link tab, tick **Shorten URL** and **Copy**. Send the
