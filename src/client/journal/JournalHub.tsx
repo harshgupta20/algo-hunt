@@ -135,9 +135,13 @@ function Filters({ d }: { d: JournalData }) {
     const used = [...new Set(positions.flatMap((p) => (p.tags.length ? p.tags : [NO_TAG])))];
     return [...listed, ...used.filter((s) => !listed.includes(s)).sort()];
   }, [settings, positions]);
-  const toggle = (a: string) => {
+  /**
+   * Click: only this account (click it again: all). Ctrl / ⌘ / Shift-click: add it to the ones shown or take it out.
+   * (A plain click used to add — with two accounts, Zerodha then Groww made both = All.)
+   */
+  const pick = (a: string, add: boolean) => {
     const cur = view.accounts ?? [];
-    const next = cur.includes(a) ? cur.filter((x) => x !== a) : [...cur, a];
+    const next = add ? (cur.includes(a) ? cur.filter((x) => x !== a) : [...cur, a]) : cur.length === 1 && cur[0] === a ? [] : [a];
     setView({ ...view, accounts: next.length && next.length < accounts.length ? next : null });
   };
   const fy = fyStart(today);
@@ -159,7 +163,7 @@ function Filters({ d }: { d: JournalData }) {
           const acc = settings?.accounts.find((x) => x.name === a);
           return (
             <Tooltip key={a} content={{ ...J.filter.account, title: a, note: [acc?.broker, acc?.capital ? `Capital ₹${acc.capital.toLocaleString('en-IN')}` : 'No capital set (Setup)'].filter(Boolean).join(' · ') }}>
-              <button type="button" aria-pressed={sel} className={clsx('py-1 text-xs', sel ? 'btn-primary' : 'btn-ghost')} onClick={() => toggle(a)}>
+              <button type="button" aria-pressed={sel} className={clsx('py-1 text-xs', sel ? 'btn-primary' : 'btn-ghost')} onClick={(e) => pick(a, e.ctrlKey || e.metaKey || e.shiftKey)}>
                 {a}
               </button>
             </Tooltip>

@@ -25,7 +25,7 @@ export const J = {
   filter: {
     accounts: { title: 'Accounts', body: 'Show one account, several, or all. Every figure — capital, P&L, % return, holdings, analysis — is for the accounts switched on.' } satisfies H,
     allAccounts: { title: 'All accounts', body: 'Every account together: capital adds up, P&L adds up.' } satisfies H,
-    account: { title: 'This account', body: 'Click to switch it on or off.' } satisfies H,
+    account: { title: 'This account', body: 'Click to show only this account (click it again for all).', note: 'Ctrl / ⌘-click to show it together with the ones already picked.' } satisfies H,
     strategy: { title: 'Strategy', body: 'Only the trades of this strategy (the strategy on the trade’s first row).' } satisfies H,
     tag: { title: 'Setup', body: 'Only the trades with this setup / tag.' } satisfies H,
     period: {
