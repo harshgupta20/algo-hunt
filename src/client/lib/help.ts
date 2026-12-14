@@ -8,6 +8,10 @@ type Help = TooltipContent;
 
 export const HELP = {
   nav: {
+    copilot: {
+      title: 'Co-pilot — virtual F&O account',
+      body: 'Give it your strategies and risk rules: it trades their alerts by itself with virtual money and live prices, sizes every trade by its stop-loss, and stops at your limits (open trades, daily loss, losses in a row). Nothing is sent to your broker.',
+    },
     v2: {
       title: 'Futures & Options — Strategy + Product = Alert',
       body: 'Build a strategy once without choosing a product, then connect it to any NSE / BSE index, stock or MCX commodity to get alerts, paper trades and backtests. Backtests read NSE / BSE contracts as they were listed (expired ones included) from Upstox and the index / stock from Kite.',

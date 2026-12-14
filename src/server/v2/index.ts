@@ -18,6 +18,8 @@ import { createV2Store } from './persistence/createStore';
 import { memoryMode } from '../runtime';
 import { V2Service } from './V2Service';
 import { UpstoxHistory } from './upstox/UpstoxHistory';
+import { CopilotService } from './copilot/CopilotService';
+import { copilotStore } from './copilot/store';
 
 export { V2Service, V2ServiceError } from './V2Service';
 export { LiveWorker } from './live/LiveWorker';
@@ -25,6 +27,8 @@ export { KiteStream } from './live/KiteStream';
 
 export interface V2Module {
   service: V2Service;
+  /** The Co-pilot: a virtual-money F&O account trading the alerts of the strategies it manages. */
+  copilot: CopilotService;
 }
 
 export function createV2Module(deps: { kiteAuth: KiteAuthService; historical: KiteHistoricalProvider; upstoxAuth?: UpstoxAuthService }): V2Module {
@@ -44,7 +48,9 @@ export function createV2Module(deps: { kiteAuth: KiteAuthService; historical: Ki
           logout: () => upstox.logout(),
         }
       : undefined;
-  return { service: new V2Service({ store, provider, products, options }) };
+  const copilot = copilotStore();
+  const service = new V2Service({ store, provider, products, options, copilot });
+  return { service, copilot: new CopilotService({ store: copilot, v2: store, provider, straddleSource: (id) => service.straddleSource(id) }) };
 }
 
 /** The Kite session as the live worker sees it: credentials while logged in, else null. */
@@ -64,5 +70,5 @@ export function createV2LiveWorker(deps: { kiteAuth: KiteAuthService; historical
   const products = new ProductService(store, provider);
   // Inside the app the status is memory (every 5 s is free); a separate worker writes it to the database — every 20 s.
   const statusEveryMs = memoryMode() ? 5_000 : 20_000;
-  return new LiveWorker({ store, provider, products, channels: envChannelFactory, stream: new KiteStream(), session: kiteLiveSession(deps.kiteAuth), statusEveryMs });
+  return new LiveWorker({ store, provider, products, channels: envChannelFactory, stream: new KiteStream(), session: kiteLiveSession(deps.kiteAuth), statusEveryMs, copilot: copilotStore() });
 }

@@ -43,8 +43,11 @@ export interface PaperMark {
 /** Latest prices for contracts (token → price); contracts without a price are left out. */
 export type PriceSource = (instruments: V2Instrument[]) => Promise<Map<number, number>>;
 
+/** The trade book a PaperTrader works on: the strategies' paper trades, or another account's (the Co-pilot's). */
+export type PaperBookStore = { paper: Pick<V2Store['paper'], 'getPlan' | 'getOverride' | 'openFor' | 'insertTrade' | 'listOpen' | 'closeTrade' | 'updateMarks'> };
+
 export interface PaperDeps {
-  store: V2Store;
+  store: PaperBookStore;
   now: () => number;
   prices: PriceSource;
   /** Kite's candles for trades' trailing rules (absent = the rules aren't checked) and signal candles. */
@@ -398,7 +401,7 @@ export class PaperTrader {
    * The traded contract's signal candle (the trigger candle the alert fired on): the live worker's own minutes when it
    * watched the whole candle, else Kite's 1-minute candles. Null when neither has it.
    */
-  private async signalCandle(inst: V2Instrument, a: PaperAlert): Promise<{ high: number; low: number } | null> {
+  async signalCandle(inst: V2Instrument, a: PaperAlert): Promise<{ high: number; low: number } | null> {
     const open = a.evaluation.triggerCandle * 1000;
     const close = a.cal.candleClose(open, a.evaluation.triggerTimeframe);
     const live = this.deps.liveRange?.(inst, open, close);

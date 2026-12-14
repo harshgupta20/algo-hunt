@@ -33,6 +33,8 @@ import { leafCount, legInstrument, seriesOf } from '../engine/series';
 import type { V2Store } from '../persistence/V2Store';
 import { atmReference, resolveUnits } from '../universe/resolve';
 import { commitUnit, previousResult, type Clock, type CommitDeps } from './commit';
+import { Copilot } from '../copilot/Copilot';
+import type { CopilotStore } from '../copilot/store';
 import { PaperTrader } from '../paper/PaperTrader';
 import { LIVE_OFFLINE_WARN_MS, liveHealth } from '../live/health';
 
@@ -50,6 +52,8 @@ export interface ScannerDeps {
   products: ProductService;
   channels: ChannelFactory;
   clock?: () => number;
+  /** The Co-pilot's account (absent = no co-pilot). */
+  copilot?: CopilotStore;
 }
 
 export interface ScanOptions {
@@ -93,10 +97,12 @@ function emptyRun(now: number, budget: number, trigger: ScanRun['trigger'] = 'au
 
 export class V2Scanner {
   private readonly paper: PaperTrader;
+  private readonly copilot: Copilot | null;
   private cals: Record<Market, MarketCalendar> | null = null;
 
   constructor(private readonly deps: ScannerDeps) {
     this.paper = new PaperTrader({ store: deps.store, now: () => this.now(), prices: (list) => deps.provider.getLtp(list), provider: deps.provider });
+    this.copilot = deps.copilot ? new Copilot({ store: deps.copilot, v2: deps.store, now: () => this.now(), prices: (list) => deps.provider.getLtp(list), provider: deps.provider }) : null;
   }
 
   private commitDeps(): CommitDeps {
@@ -104,7 +110,12 @@ export class V2Scanner {
       store: this.deps.store,
       channels: this.deps.channels,
       now: () => this.now(),
-      onAlert: (a) => this.paper.onAlert({ ...a, cal: this.cals![a.product.market] }),
+      onAlert: async (a) => {
+        const alert = { ...a, cal: this.cals![a.product.market] };
+        const line = await this.paper.onAlert(alert);
+        const pilot = this.copilot ? await this.copilot.onAlert(alert).catch((err) => `🧭 Co-pilot: failed — ${msg(err)}`) : null;
+        return [line, pilot].filter(Boolean).join('\n') || null;
+      },
     };
   }
 
@@ -340,12 +351,20 @@ export class V2Scanner {
   private async monitorPaper(now: number, cals: Record<Market, MarketCalendar>, run: ScanRun, error: (e: ScanError) => void): Promise<void> {
     try {
       const { store } = this.deps;
-      if (!(await store.paper.listOpen()).length) return;
+      const books = [
+        { name: 'Paper trading', trader: this.paper, open: () => store.paper.listOpen() },
+        ...(this.copilot && this.deps.copilot ? [{ name: 'Co-pilot', trader: this.copilot, open: () => this.deps.copilot!.listOpen() }] : []),
+      ];
+      const due = [];
+      for (const b of books) if ((await b.open()).length) due.push(b);
+      if (!due.length) return;
       if (liveHealth(await store.live.get().catch(() => null), now).covering) return;
       if (!(await this.deps.provider.isConnected())) return;
-      const r = await this.paper.monitor(cals);
-      if (r.requested) run.requests++;
-      if (r.closed.length) run.notes.push(`Paper trading: closed ${r.closed.length} trade(s) (${r.closed.map((t) => `${t.instrument.symbol} ${t.exitReason?.toLowerCase().replace('_', '-')}`).join(', ')})`);
+      for (const b of due) {
+        const r = await b.trader.monitor(cals);
+        if (r.requested) run.requests++;
+        if (r.closed.length) run.notes.push(`${b.name}: closed ${r.closed.length} trade(s) (${r.closed.map((t) => `${t.instrument.symbol} ${t.exitReason?.toLowerCase().replace('_', '-')}`).join(', ')})`);
+      }
     } catch (err) {
       // Tables not created yet (migration 010 runs on the next `npm run dev` / `npm run db:migrate`): not a scan failure.
       if ((err as { code?: string }).code === '42P01') run.notes.push('Paper trading is not set up in the database yet — restart `npm run dev` or run `npm run db:migrate`');
