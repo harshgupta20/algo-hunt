@@ -1,23 +1,32 @@
 'use client';
 
 /** Holdings: what's held now in each account — cost, price, P&L, the stop-loss and target from the price, what's at risk. */
-import { useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { groupKeys, type JrGroupBy, type JrOrderInput, type JrPosition } from '@/shared/journal';
+import { groupKeys, type JrGroupBy, type JrOrder, type JrOrderInput, type JrPosition } from '@/shared/journal';
 import { FilterSummary, NoMatchRow, useTable, type Column } from '../components/table/ColumnFilters';
 import { InfoTip, Tooltip } from '../components/Tooltip';
 import { Segmented } from '../components/ui';
-import { downloadCsv, num, pct, pnlClass, shortDate, tradingViewUrl } from '../equity/format';
+import { downloadCsv, num, pct, pnlClass, shortDate } from '../equity/format';
 import { compactInr, inr, price, qty } from './hide';
 import { J } from './help';
-import { CsvButton, Heads, Pnl, rText, td } from './parts';
+import { accountTone, CsvButton, Heads, Pnl, rText, td } from './parts';
+import { LayoutHeads, ResetColumns, useColumnLayout } from './ColumnLayout';
+import { FundsPanel } from './Funds';
+import { StockDetail } from './StockDetail';
 import type { JournalData } from './useJournal';
 import { CountCell, ListedCell, PickCell, useRowEdit } from './edit';
 import type { Held } from './OrderForm';
+import { RS_SIGNAL, type RsSignal } from '@/shared/research';
+import { ActivityCell, ActivitySection, activityOf, CapTag, Pill, RSI_LABELS, RsiCell, SignalPill, strategyCheck, useResearch, type Research } from './Research';
 
 const pctOpen = (p: JrPosition) => (p.avgOpen && p.ltp !== null ? ((p.ltp - p.avgOpen) / p.avgOpen) * 100 * (p.direction === 'LONG' ? 1 : -1) : null);
 
-function columns(capital: number | null, fieldNames: string[]): Column<JrPosition>[] {
+const SIGNAL_ORDER: RsSignal[] = ['adv', 'gfs', 'wm', 'gonly', 'none', 'rev', 'bear'];
+
+function columns(capital: number | null, fieldNames: string[], rs: Research, today: string): Column<JrPosition>[] {
+  const r = (p: JrPosition) => rs.stocks[p.symbol];
+  const week = new Date(Date.parse(today) - 7 * 864e5).toISOString().slice(0, 10);
   return [
     { key: 'count', label: 'Count', help: J.list.countTrade, noSort: true },
     {
@@ -27,6 +36,7 @@ function columns(capital: number | null, fieldNames: string[]): Column<JrPositio
       fields: [
         { key: 'stock', label: 'Stock', type: 'text', value: (p) => p.symbol },
         { key: 'sector', label: 'Sector', type: 'enum', value: (p) => p.sector },
+        { key: 'cap', label: 'Cap size', type: 'enum', order: ['Large', 'Mid', 'Small'], value: (p) => r(p)?.cap ?? null },
       ],
     },
     { key: 'listed', label: 'Listed', help: J.list.listed, type: 'enum', value: (p) => (p.listed ? 'Listed' : 'Unlisted') },
@@ -48,6 +58,11 @@ function columns(capital: number | null, fieldNames: string[]): Column<JrPositio
     { key: 'atStop', label: 'If stop hit', align: 'right', help: J.col.atStop, type: 'number', unit: '₹', signed: true, value: (p) => p.atStop },
     { key: 'risk', label: 'Risk now', align: 'right', help: J.col.riskNow, type: 'number', unit: '₹', value: (p) => p.riskNow },
     { key: 'r', label: 'R', align: 'right', help: J.col.rNow, type: 'number', signed: true, value: (p) => p.r },
+    { key: 'rsiD', label: 'S', align: 'right', help: J.col.rsiS, type: 'number', value: (p) => r(p)?.rsi.d ?? null },
+    { key: 'rsiW', label: 'F', align: 'right', help: J.col.rsiF, type: 'number', value: (p) => r(p)?.rsi.w ?? null },
+    { key: 'rsiM', label: 'G', align: 'right', help: J.col.rsiG, type: 'number', value: (p) => r(p)?.rsi.m ?? null },
+    { key: 'signal', label: 'GFS signal', help: J.col.signal, type: 'enum', order: SIGNAL_ORDER.map((k) => RS_SIGNAL[k]?.label ?? 'No setup'), value: (p) => (r(p) ? (RS_SIGNAL[r(p)!.signal]?.label ?? 'No setup') : null) },
+    { key: 'activity', label: 'Activity', help: J.col.activity, type: 'number', value: (p) => (rs.feed?.stocks[p.symbol] ? activityOf(p.symbol, rs.feed.stocks[p.symbol], today).filter((z) => z.d >= week).length : null) },
     { key: 'weight', label: 'Weight', align: 'right', help: J.col.weight, type: 'number', unit: '%', value: (p) => (capital ? ((p.value ?? p.openCost) / capital) * 100 : null) },
     {
       key: 'tags',
@@ -80,17 +95,17 @@ export function TradeActions({ p, onTrade }: { p: JrPosition; onTrade: (prefill:
   return (
     <span className="flex items-center gap-1">
       <Tooltip content={J.trade.squareOff}>
-        <button type="button" className="btn-ghost whitespace-nowrap px-2 py-0.5 text-[11px]" onClick={() => onTrade(squareOffOf(p), heldOf(p))}>
+        <button type="button" className="whitespace-nowrap rounded border border-amber-500/60 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25" onClick={() => onTrade(squareOffOf(p), heldOf(p))}>
           Square off
         </button>
       </Tooltip>
       <Tooltip content={J.trade.add}>
-        <button type="button" className="btn-ghost whitespace-nowrap px-1.5 py-0.5 text-[11px]" onClick={() => onTrade({ ...base, action: 'BUY', price: p.ltp ?? 0, stopLoss: p.stop, target: p.target, tags: [...p.tags] }, heldOf(p))}>
+        <button type="button" className="whitespace-nowrap rounded border border-bull/60 bg-bull/15 px-1.5 py-0.5 text-[11px] font-medium text-bull hover:bg-bull/25" onClick={() => onTrade({ ...base, action: 'BUY', price: p.ltp ?? 0, stopLoss: p.stop, target: p.target, tags: [...p.tags] }, heldOf(p))}>
           + Buy
         </button>
       </Tooltip>
       <Tooltip content={J.trade.move}>
-        <button type="button" className="btn-ghost whitespace-nowrap px-1.5 py-0.5 text-[11px]" onClick={() => onTrade({ ...base, action: 'MOVE', stopLoss: p.stop, target: p.target }, heldOf(p))}>
+        <button type="button" className="whitespace-nowrap rounded border border-bear/60 bg-bear/15 px-1.5 py-0.5 text-[11px] font-medium text-bear hover:bg-bear/25" onClick={() => onTrade({ ...base, action: 'MOVE', stopLoss: p.stop, target: p.target }, heldOf(p))}>
           SL
         </button>
       </Tooltip>
@@ -98,12 +113,15 @@ export function TradeActions({ p, onTrade }: { p: JrPosition; onTrade: (prefill:
   );
 }
 
-export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Partial<JrOrderInput>, held?: Held) => void }) {
+export function Holdings({ d, onTrade, onEdit }: { d: JournalData; onTrade: (prefill: Partial<JrOrderInput>, held?: Held) => void; onEdit: (o: JrOrder) => void }) {
   const editor = useRowEdit(d.settings);
   const open = useMemo(() => d.shown.filter((p) => p.open), [d.shown]);
   const capital = d.summary.capital;
   const fieldNames = useMemo(() => d.settings?.fields.map((f) => f.name) ?? [], [d.settings]);
-  const cols = useMemo(() => columns(capital, fieldNames), [capital, fieldNames]);
+  // The research dashboard's data for the stocks held (cap, S / F / G RSI, GFS signal, filings & news)
+  const heldSymbols = useMemo(() => [...new Set(d.positions.filter((p) => p.open && p.listed).map((p) => p.symbol))].sort(), [d.positions]);
+  const rs = useResearch(heldSymbols);
+  const cols = useMemo(() => columns(capital, fieldNames, rs, d.today), [capital, fieldNames, rs, d.today]);
   const table = useTable(open, cols, { sort: { key: 'value', desc: true } });
   const [by, setBy] = useState<JrGroupBy>('sector');
   const exposure = useMemo(() => {
@@ -119,15 +137,171 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
     return { rows: [...m.entries()].sort((a, b) => b[1].value - a[1].value), total };
   }, [table.rows, by]);
 
+  const tableRef = useRef<HTMLTableElement>(null);
+  const layout = useColumnLayout('jr-holdings-columns', cols.map((c) => c.key));
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [viewW, setViewW] = useState(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setViewW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  /** Every cell of a holding's row, by column (the columns can be moved). */
+  const cellsOf = (p: JrPosition): Record<string, ReactNode> => {
+    const op = pctOpen(p);
+    const below = p.stop !== null && p.ltp !== null && (p.ltp - p.stop) * (p.direction === 'LONG' ? 1 : -1) <= 0;
+    const s = rs.stocks[p.symbol];
+    const chk = strategyCheck(p.strategy, s);
+    const isOpen = openKey === p.key;
+    return {
+      count: (
+        <td className={clsx(td, 'text-center')}>
+          <CountCell counted ids={p.orderIds} editor={editor} help={J.list.countTrade} />
+        </td>
+      ),
+      stock: (
+        <td className={clsx(td, 'font-sans')}>
+          <Tooltip content={{ title: p.symbol, body: isOpen ? 'Click to close its details.' : 'Click for its details: position, stop-loss → target, GFS, market, what’s coming up, shareholding, filings and news.', note: [s?.name ?? p.name, p.sector, p.direction === 'SHORT' ? 'Sold with none held — see Rows to check' : null].filter(Boolean).join(' · ') || undefined }}>
+            <button type="button" onClick={() => setOpenKey(isOpen ? null : p.key)} className="font-medium text-slate-200 hover:text-accent-soft">
+              <span className="mr-0.5 text-[9px] text-slate-500">{isOpen ? '▾' : '▸'}</span>
+              {p.symbol}
+            </button>
+          </Tooltip>
+          {p.direction === 'SHORT' && <span className="ml-1 text-[10px] text-warn">short</span>}
+          <CapTag cap={s?.cap} />
+          <span className="ml-1.5 text-[10px] text-slate-500">{p.sector ?? s?.industry ?? ''}</span>
+        </td>
+      ),
+      listed: (
+        <td className={clsx(td, 'font-sans')}>
+          <ListedCell listed={p.listed} ids={p.orderIds} editor={editor} />
+        </td>
+      ),
+      act: (
+        <td className={clsx(td, 'font-sans')}>
+          <TradeActions p={p} onTrade={onTrade} />
+        </td>
+      ),
+      account: (
+        <td className={clsx(td, 'font-sans')}>
+          <PickCell kind="account" value={p.account} settings={d.settings!} ids={p.orderIds} rows={p.orderIds.map((id) => d.ordersById.get(id))} editor={editor} selectClassName={clsx('font-medium', accountTone(p.account, d.accounts))} />
+        </td>
+      ),
+      strategy: (
+        <td className={clsx(td, 'font-sans')}>
+          <PickCell kind="strategy" value={p.strategy} settings={d.settings!} ids={p.orderIds} rows={p.orderIds.map((id) => d.ordersById.get(id))} editor={editor} />
+          {chk && (
+            <div className="mt-0.5">
+              <Pill tone={chk.tone}>{chk.label}</Pill>
+            </div>
+          )}
+        </td>
+      ),
+      bought: <td className={clsx(td, 'text-slate-400')}>{shortDate(p.openDate)}</td>,
+      days: <td className={clsx(td, 'text-right text-slate-400')}>{p.days}</td>,
+      qty: <td className={clsx(td, 'text-right text-slate-200')}>{qty(p.qty)}</td>,
+      cost: <td className={clsx(td, 'text-right text-slate-300')}>{price(p.avgOpen)}</td>,
+      ltp: (
+        <td className={clsx(td, 'text-right text-slate-200')}>
+          {price(p.ltp)}
+          {p.priceFrom === 'CLOSE' && (
+            <Tooltip content={{ title: 'Last stored close', body: 'Kite isn’t logged in — this is the last daily close stored on this computer.' }}>
+              <span className="ml-1 text-[9px] text-slate-500">close</span>
+            </Tooltip>
+          )}
+          {p.priceFrom === 'NONE' && !p.listed && (
+            <Tooltip content={J.list.unlistedPrice}>
+              <span className="ml-1 text-[9px] text-slate-500">unlisted</span>
+            </Tooltip>
+          )}
+          {p.priceFrom === 'NONE' && p.listed && (
+            <Tooltip content={{ title: 'No price', body: 'The stock isn’t in the NSE / BSE lists under this symbol (check its spelling in Rows), or no price is stored yet — log in to Kite.' }}>
+              <span className="ml-1 text-[9px] text-warn">no price</span>
+            </Tooltip>
+          )}
+        </td>
+      ),
+      value: <td className={clsx(td, 'text-right text-slate-300')}>{p.value === null ? '—' : inr(p.value, 0)}</td>,
+      pnl: (
+        <td className={clsx(td, 'text-right font-semibold')}>
+          <Pnl v={p.unrealized} />
+        </td>
+      ),
+      pnlPct: <td className={clsx(td, 'text-right', pnlClass(op))}>{pct(op, 1)}</td>,
+      today: (
+        <td className={clsx(td, 'text-right')}>
+          <Pnl v={p.dayChange} />
+        </td>
+      ),
+      booked: <td className={clsx(td, 'text-right')}>{p.realized ? <Pnl v={p.realized} /> : <span className="text-slate-600">—</span>}</td>,
+      stop: (
+        <td className={clsx(td, 'text-right')}>
+          {p.stop === null ? (
+            <span className="text-warn">none</span>
+          ) : (
+            <>
+              <span className="text-slate-300">{price(p.stop)}</span>
+              <span className={clsx('ml-1 text-[10px]', below ? 'text-bear' : p.toStopPct !== null && Math.abs(p.toStopPct) <= 3 ? 'text-warn' : 'text-slate-500')}>{below ? 'hit' : pct(p.toStopPct, 1)}</span>
+            </>
+          )}
+        </td>
+      ),
+      target: (
+        <td className={clsx(td, 'text-right')}>
+          {p.target === null ? (
+            <span className="text-slate-600">—</span>
+          ) : (
+            <>
+              <span className="text-slate-300">{price(p.target)}</span>
+              <span className={clsx('ml-1 text-[10px]', p.toTargetPct !== null && p.toTargetPct <= 0 ? 'text-bull' : 'text-slate-500')}>{p.toTargetPct !== null && p.toTargetPct <= 0 ? 'reached' : pct(p.toTargetPct, 1)}</span>
+            </>
+          )}
+        </td>
+      ),
+      atStop: (
+        <td className={clsx(td, 'text-right')}>
+          <Pnl v={p.atStop} />
+        </td>
+      ),
+      risk: (
+        <td className={clsx(td, 'text-right text-slate-300')}>
+          {p.riskNow === null ? '—' : inr(p.riskNow, 0)}
+          {p.riskNow !== null && d.capitals.get(p.account) ? <span className="ml-1 text-[10px] text-slate-500">{num((p.riskNow / d.capitals.get(p.account)!) * 100, 2)}%</span> : null}
+        </td>
+      ),
+      r: <td className={clsx(td, 'text-right', pnlClass(p.r))}>{rText(p.r)}</td>,
+      rsiD: <RsiCell s={s} k="d" />,
+      rsiW: <RsiCell s={s} k="w" />,
+      rsiM: <RsiCell s={s} k="m" />,
+      signal: (
+        <td className={td}>
+          <SignalPill signal={s?.signal} />
+        </td>
+      ),
+      activity: (
+        <td className={clsx(td, 'text-[11px]')}>
+          <ActivityCell sym={p.symbol} rs={rs} today={d.today} />
+        </td>
+      ),
+      weight: <td className={clsx(td, 'text-right text-slate-300')}>{capital ? `${num(((p.value ?? p.openCost) / capital) * 100, 1)}%` : '—'}</td>,
+      tags: <td className={clsx(td, 'font-sans text-[11px] text-slate-400')}>{[...p.tags, ...Object.values(p.fields)].join(' · ') || '—'}</td>,
+    };
+  };
+
   const csv = () =>
     downloadCsv(
       'journal-holdings.csv',
-      ['Stock', 'Name', 'Sector', 'Listed', 'Account', 'Strategy', 'Setups', 'Bought', 'Days', 'Shares', 'Avg cost', 'Price', 'Price from', 'Value', 'Open P&L', 'Open %', 'Today', 'Booked', 'Stop-loss', 'To stop %', 'Target', 'To target %', 'If stop hit', 'Risk now', 'R'],
-      table.rows.map((p) => [p.symbol, p.name ?? '', p.sector ?? '', p.listed ? 'Listed' : 'Unlisted', p.account, p.strategy ?? '', p.tags.join(', '), p.openDate, p.days, p.qty, p.avgOpen ?? '', p.ltp ?? '', p.priceFrom, p.value ?? '', p.unrealized ?? '', pctOpen(p) ?? '', p.dayChange ?? '', p.realized, p.stop ?? '', p.toStopPct ?? '', p.target ?? '', p.toTargetPct ?? '', p.atStop ?? '', p.riskNow ?? '', p.r ?? '']),
+      ['Stock', 'Name', 'Sector', 'Listed', 'Account', 'Strategy', 'Setups', 'Bought', 'Days', 'Shares', 'Avg cost', 'Price', 'Price from', 'Value', 'Open P&L', 'Open %', 'Today', 'Booked', 'Stop-loss', 'To stop %', 'Target', 'To target %', 'If stop hit', 'Risk now', 'R', 'Cap', 'S (daily RSI)', 'F (weekly RSI)', 'G (monthly RSI)', 'GFS signal'],
+      table.rows.map((p) => [p.symbol, p.name ?? '', p.sector ?? '', p.listed ? 'Listed' : 'Unlisted', p.account, p.strategy ?? '', p.tags.join(', '), p.openDate, p.days, p.qty, p.avgOpen ?? '', p.ltp ?? '', p.priceFrom, p.value ?? '', p.unrealized ?? '', pctOpen(p) ?? '', p.dayChange ?? '', p.realized, p.stop ?? '', p.toStopPct ?? '', p.target ?? '', p.toTargetPct ?? '', p.atStop ?? '', p.riskNow ?? '', p.r ?? '', rs.stocks[p.symbol]?.cap ?? '', rs.stocks[p.symbol]?.rsi.d ?? '', rs.stocks[p.symbol]?.rsi.w ?? '', rs.stocks[p.symbol]?.rsi.m ?? '', rs.stocks[p.symbol] ? (RS_SIGNAL[rs.stocks[p.symbol]!.signal]?.label ?? 'No setup') : '']),
     );
 
   return (
     <div className="flex flex-col gap-4">
+      {d.settings && <FundsPanel d={d} />}
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2">
           <h3 className="ui-section-title text-sm font-semibold text-slate-200">Holdings</h3>
@@ -136,115 +310,41 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
             {open.length} position{open.length === 1 ? '' : 's'} · cost {compactInr(d.summary.invested)} · worth {compactInr(d.summary.value)} ·{' '}
             <span className={pnlClass(d.summary.unrealized)}>{d.summary.unrealized >= 0 ? '+' : ''}{compactInr(d.summary.unrealized)}</span>
           </span>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2">
+            <span className="hidden text-[10px] text-slate-500 lg:inline">Drag a column header to move it · drag its right edge to resize</span>
+            <ResetColumns layout={layout} />
             <CsvButton onClick={csv} help={{ title: 'Download CSV', body: 'The holdings in the list (filters applied).' }} />
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <div ref={scrollRef} className="overflow-x-auto">
           <FilterSummary table={table} noun="holdings" />
           {editor.error && <p className="px-4 py-1 text-xs text-bear">{editor.error.message}</p>}
-          <table className="w-full text-xs">
+          <table ref={tableRef} className={clsx('text-xs', layout.fixed ? 'table-fixed [&_td]:overflow-hidden [&_td]:text-ellipsis' : 'w-full')} style={layout.fixed ? { width: layout.total } : undefined}>
             <thead className="bg-ink-850 text-[10px] text-slate-500">
-              <Heads table={table} />
+              <LayoutHeads table={table} layout={layout} tableRef={tableRef} labels={RSI_LABELS} />
             </thead>
             <tbody className="divide-y divide-ink-700/50">
               <NoMatchRow table={table} colSpan={cols.length} />
               {table.rows.map((p) => {
-                const tv = p.listed ? tradingViewUrl(p.symbol, '1d') : null;
-                const op = pctOpen(p);
-                const below = p.stop !== null && p.ltp !== null && (p.ltp - p.stop) * (p.direction === 'LONG' ? 1 : -1) <= 0;
+                const cells = cellsOf(p);
                 return (
-                  <tr key={p.key} className="hover:bg-ink-800/40">
-                    <td className={clsx(td, 'text-center')}>
-                      <CountCell counted ids={p.orderIds} editor={editor} help={J.list.countTrade} />
-                    </td>
-                    <td className={clsx(td, 'font-sans')}>
-                      <Tooltip content={{ title: p.symbol, body: tv ? 'Open its chart on TradingView.' : 'No chart link for this stock.', note: [p.name, p.sector, p.direction === 'SHORT' ? 'Sold with none held — see Rows to check' : null].filter(Boolean).join(' · ') || undefined }}>
-                        {tv ? (
-                          <a href={tv} target="_blank" rel="noreferrer" className="font-medium text-slate-200 hover:text-accent-soft">
-                            {p.symbol}
-                          </a>
-                        ) : (
-                          <span className="font-medium text-slate-200">{p.symbol}</span>
-                        )}
-                      </Tooltip>
-                      {p.direction === 'SHORT' && <span className="ml-1 text-[10px] text-warn">short</span>}
-                      <span className="ml-1.5 text-[10px] text-slate-500">{p.sector ?? ''}</span>
-                    </td>
-                    <td className={clsx(td, 'font-sans')}>
-                      <ListedCell listed={p.listed} ids={p.orderIds} editor={editor} />
-                    </td>
-                    <td className={clsx(td, 'font-sans')}>
-                      <TradeActions p={p} onTrade={onTrade} />
-                    </td>
-                    <td className={clsx(td, 'font-sans')}>
-                      <PickCell kind="account" value={p.account} settings={d.settings!} ids={p.orderIds} rows={p.orderIds.map((id) => d.ordersById.get(id))} editor={editor} />
-                    </td>
-                    <td className={clsx(td, 'font-sans')}>
-                      <PickCell kind="strategy" value={p.strategy} settings={d.settings!} ids={p.orderIds} rows={p.orderIds.map((id) => d.ordersById.get(id))} editor={editor} />
-                    </td>
-                    <td className={clsx(td, 'text-slate-400')}>{shortDate(p.openDate)}</td>
-                    <td className={clsx(td, 'text-right text-slate-400')}>{p.days}</td>
-                    <td className={clsx(td, 'text-right text-slate-200')}>{qty(p.qty)}</td>
-                    <td className={clsx(td, 'text-right text-slate-300')}>{price(p.avgOpen)}</td>
-                    <td className={clsx(td, 'text-right text-slate-200')}>
-                      {price(p.ltp)}
-                      {p.priceFrom === 'CLOSE' && (
-                        <Tooltip content={{ title: 'Last stored close', body: 'Kite isn’t logged in — this is the last daily close stored on this computer.' }}>
-                          <span className="ml-1 text-[9px] text-slate-500">close</span>
-                        </Tooltip>
-                      )}
-                      {p.priceFrom === 'NONE' && !p.listed && (
-                        <Tooltip content={J.list.unlistedPrice}>
-                          <span className="ml-1 text-[9px] text-slate-500">unlisted</span>
-                        </Tooltip>
-                      )}
-                      {p.priceFrom === 'NONE' && p.listed && (
-                        <Tooltip content={{ title: 'No price', body: 'The stock isn’t in the NSE / BSE lists under this symbol (check its spelling in Rows), or no price is stored yet — log in to Kite.' }}>
-                          <span className="ml-1 text-[9px] text-warn">no price</span>
-                        </Tooltip>
-                      )}
-                    </td>
-                    <td className={clsx(td, 'text-right text-slate-300')}>{p.value === null ? '—' : inr(p.value, 0)}</td>
-                    <td className={clsx(td, 'text-right font-semibold')}>
-                      <Pnl v={p.unrealized} />
-                    </td>
-                    <td className={clsx(td, 'text-right', pnlClass(op))}>{pct(op, 1)}</td>
-                    <td className={clsx(td, 'text-right')}>
-                      <Pnl v={p.dayChange} />
-                    </td>
-                    <td className={clsx(td, 'text-right')}>{p.realized ? <Pnl v={p.realized} /> : <span className="text-slate-600">—</span>}</td>
-                    <td className={clsx(td, 'text-right')}>
-                      {p.stop === null ? (
-                        <span className="text-warn">none</span>
-                      ) : (
-                        <>
-                          <span className="text-slate-300">{price(p.stop)}</span>
-                          <span className={clsx('ml-1 text-[10px]', below ? 'text-bear' : p.toStopPct !== null && Math.abs(p.toStopPct) <= 3 ? 'text-warn' : 'text-slate-500')}>{below ? 'hit' : pct(p.toStopPct, 1)}</span>
-                        </>
-                      )}
-                    </td>
-                    <td className={clsx(td, 'text-right')}>
-                      {p.target === null ? (
-                        <span className="text-slate-600">—</span>
-                      ) : (
-                        <>
-                          <span className="text-slate-300">{price(p.target)}</span>
-                          <span className={clsx('ml-1 text-[10px]', p.toTargetPct !== null && p.toTargetPct <= 0 ? 'text-bull' : 'text-slate-500')}>{p.toTargetPct !== null && p.toTargetPct <= 0 ? 'reached' : pct(p.toTargetPct, 1)}</span>
-                        </>
-                      )}
-                    </td>
-                    <td className={clsx(td, 'text-right')}>
-                      <Pnl v={p.atStop} />
-                    </td>
-                    <td className={clsx(td, 'text-right text-slate-300')}>
-                      {p.riskNow === null ? '—' : inr(p.riskNow, 0)}
-                      {p.riskNow !== null && d.capitals.get(p.account) ? <span className="ml-1 text-[10px] text-slate-500">{num((p.riskNow / d.capitals.get(p.account)!) * 100, 2)}%</span> : null}
-                    </td>
-                    <td className={clsx(td, 'text-right', pnlClass(p.r))}>{rText(p.r)}</td>
-                    <td className={clsx(td, 'text-right text-slate-300')}>{capital ? `${num(((p.value ?? p.openCost) / capital) * 100, 1)}%` : '—'}</td>
-                    <td className={clsx(td, 'font-sans text-[11px] text-slate-400')}>{[...p.tags, ...Object.values(p.fields)].join(' · ') || '—'}</td>
-                  </tr>
+                  <Fragment key={p.key}>
+                    <tr className={clsx('hover:bg-ink-800/40', openKey === p.key && 'bg-accent/5')}>
+                      {layout.order.map((k) => (
+                        <Fragment key={k}>{cells[k] ?? <td className={td} />}</Fragment>
+                      ))}
+                    </tr>
+                    {openKey === p.key && (
+                      <tr>
+                        <td colSpan={layout.order.length} className="p-0">
+                          {/* Kept to the visible width, so it doesn't run off with a wide table */}
+                          <div className="sticky left-0" style={{ width: viewW || undefined }}>
+                            <StockDetail p={p} rs={rs} today={d.today} accounts={d.accounts} rows={p.orderIds.flatMap((id) => d.ordersById.get(id) ?? [])} onEdit={onEdit} onClose={() => setOpenKey(null)} />
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
               {!open.length && (
@@ -258,6 +358,8 @@ export function Holdings({ d, onTrade }: { d: JournalData; onTrade: (prefill: Pa
           </table>
         </div>
       </section>
+
+      {heldSymbols.length > 0 && <ActivitySection symbols={heldSymbols} rs={rs} today={d.today} />}
 
       <NotCounted d={d} editor={editor} />
 

@@ -1,0 +1,51 @@
+{
+  "_note": "Scheduled big events shown in the dashboard sidebar. Edit freely: date = IST date, time = IST (optional), cat = india | global, impact = High | Medium, verify = true shows a 'to confirm' mark. ForexFactory adds this week's global events automatically; NIFTY monthly expiry (last Tuesday, moved earlier for holidays listed in nseHolidays) and the turn / Gann / moon dates are added by the dashboard itself.",
+  "nseHolidays": ["2026-12-25", "2027-01-26"],
+  "nseHolidaysNote": "NSE has not yet published its 2027 holiday list (expected in December 2026). Add the dates here when it is out so expiry dates shift correctly.",
+  "events": [
+    { "date": "2026-12-25", "title": "NSE closed – Christmas", "cat": "india", "impact": "Medium" },
+    { "date": "2027-01-26", "title": "NSE closed – Republic Day", "cat": "india", "impact": "Medium" },
+    { "date": "2027-02-01", "time": "11:00", "title": "Union Budget 2027-28", "cat": "india", "impact": "High", "verify": true, "note": "1 Feb is the convention since 2017; date not yet announced" },
+    { "date": "2027-02-05", "time": "10:00", "title": "RBI policy decision (MPC 3–5 Feb)", "cat": "india", "impact": "High" },
+
+    { "date": "2027-01-28", "time": "00:30", "title": "US Fed rate decision (FOMC 26–27 Jan)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-03-17", "time": "23:30", "title": "US Fed rate decision (FOMC 16–17 Mar) + projections", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-04-28", "time": "23:30", "title": "US Fed rate decision (FOMC 27–28 Apr)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-06-09", "time": "23:30", "title": "US Fed rate decision (FOMC 8–9 Jun) + projections", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-07-28", "time": "23:30", "title": "US Fed rate decision (FOMC 27–28 Jul)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-09-15", "time": "23:30", "title": "US Fed rate decision (FOMC 14–15 Sep) + projections", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-10-27", "title": "FOMC strategy meeting (no rate decision)", "cat": "global", "country": "USD", "impact": "Medium" },
+    { "date": "2027-11-18", "time": "00:30", "title": "US Fed rate decision (FOMC 16–17 Nov) + projections", "cat": "global", "country": "USD", "impact": "High" },
+
+    { "date": "2027-01-08", "time": "19:00", "title": "US jobs report (NFP, Dec)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-01-13", "time": "19:00", "title": "US CPI inflation (Dec)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-02-05", "time": "19:00", "title": "US jobs report (NFP, Jan)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-02-11", "time": "19:00", "title": "US CPI inflation (Jan)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-03-05", "time": "19:00", "title": "US jobs report (NFP, Feb)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-03-10", "time": "19:00", "title": "US CPI inflation (Feb)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-04-02", "time": "18:00", "title": "US jobs report (NFP, Mar)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-04-13", "time": "18:00", "title": "US CPI inflation (Mar)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-05-07", "time": "18:00", "title": "US jobs report (NFP, Apr)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-05-12", "time": "18:00", "title": "US CPI inflation (Apr)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-06-04", "time": "18:00", "title": "US jobs report (NFP, May)", "cat": "global", "country": "USD", "impact": "High" },
+    { "date": "2027-06-10", "time": "18:00", "title": "US CPI inflation (May)", "cat": "global", "country": "USD", "impact": "High" },
+
+    { "date": "2027-01-22", "title": "Bank of Japan rate decision", "cat": "global", "country": "JPY", "impact": "High" },
+    { "date": "2027-03-18", "title": "Bank of Japan rate decision", "cat": "global", "country": "JPY", "impact": "High" },
+    { "date": "2027-04-28", "title": "Bank of Japan rate decision + Outlook Report", "cat": "global", "country": "JPY", "impact": "High" },
+    { "date": "2027-06-11", "title": "Bank of Japan rate decision", "cat": "global", "country": "JPY", "impact": "High" },
+    { "date": "2027-07-22", "title": "Bank of Japan rate decision + Outlook Report", "cat": "global", "country": "JPY", "impact": "High" },
+    { "date": "2027-09-22", "title": "Bank of Japan rate decision", "cat": "global", "country": "JPY", "impact": "High" },
+    { "date": "2027-10-29", "title": "Bank of Japan rate decision + Outlook Report", "cat": "global", "country": "JPY", "impact": "High" },
+    { "date": "2027-12-17", "title": "Bank of Japan rate decision", "cat": "global", "country": "JPY", "impact": "High" },
+
+    { "date": "2027-02-04", "time": "17:45", "title": "ECB rate decision", "cat": "global", "country": "EUR", "impact": "High", "verify": true },
+    { "date": "2027-03-18", "time": "17:45", "title": "ECB rate decision", "cat": "global", "country": "EUR", "impact": "High", "verify": true },
+    { "date": "2027-04-29", "time": "16:45", "title": "ECB rate decision", "cat": "global", "country": "EUR", "impact": "High", "verify": true },
+    { "date": "2027-06-10", "time": "16:45", "title": "ECB rate decision", "cat": "global", "country": "EUR", "impact": "High", "verify": true },
+    { "date": "2027-07-22", "time": "16:45", "title": "ECB rate decision", "cat": "global", "country": "EUR", "impact": "High", "verify": true },
+    { "date": "2027-09-09", "time": "16:45", "title": "ECB rate decision", "cat": "global", "country": "EUR", "impact": "High", "verify": true },
+    { "date": "2027-10-28", "time": "16:45", "title": "ECB rate decision", "cat": "global", "country": "EUR", "impact": "High", "verify": true },
+    { "date": "2027-12-16", "time": "17:45", "title": "ECB rate decision", "cat": "global", "country": "EUR", "impact": "High", "verify": true }
+  ]
+}

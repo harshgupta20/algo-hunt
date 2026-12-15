@@ -1,0 +1,45 @@
+{
+  "_note": "Edit freely. world/india/sectors = Yahoo symbols. Stocks = every NSE EQ stock with avg daily turnover >= minTurnoverCr and market cap >= minMcapCr (Rs crore), plus NIFTY 500 and themes.json members. The stocks list below is no longer used.",
+  "gfsNear40": [35, 45],
+  "minTurnoverCr": 5,
+  "minMcapCr": 500,
+  "dividendAdjust": false,
+  "world": [
+    ["^DJI", "Dow Jones", "US"], ["^IXIC", "Nasdaq", "US"], ["^GSPC", "S&P 500", "US"],
+    ["000001.SS", "Shanghai Comp", "China"], ["^FTSE", "FTSE 100", "UK"], ["^GDAXI", "DAX", "Germany"],
+    ["^N225", "Nikkei 225", "Japan"], ["^KS11", "KOSPI", "Korea"],
+    ["CL=F", "Crude Oil", "Commodity"], ["GC=F", "Gold", "Commodity"], ["SI=F", "Silver", "Commodity"],
+    ["INR=X", "USD/INR", "Currency"], ["BTC-USD", "Bitcoin", "Crypto"]
+  ],
+  "india": [
+    ["^NSEI", "NIFTY 50"], ["^BSESN", "SENSEX"], ["^NSEBANK", "Bank Nifty"], ["NIFTY_FIN_SERVICE.NS", "Fin Nifty"],
+    ["^CNX100", "NIFTY 100"], ["^NSMIDCP", "NIFTY Next 50"], ["^CRSLDX", "NIFTY 500"], ["^NSEMDCP50", "Midcap 50"], ["NIFTYMIDCAP150.NS", "Midcap 150"], ["NIFTYSMLCAP250.NS", "Smallcap 250"]
+  ],
+  "sectors": [
+    ["^CNXIT", "IT"], ["NIFTY_PVT_BANK.NS", "Private Bank"], ["^CNXPSUBANK", "PSU Bank"], ["^CNXAUTO", "Auto"],
+    ["^CNXFMCG", "FMCG"], ["^CNXPHARMA", "Pharma"], ["NIFTY_HEALTHCARE.NS", "Healthcare"], ["^CNXMETAL", "Metal"],
+    ["^CNXREALTY", "Realty"], ["^CNXENERGY", "Energy"], ["NIFTY_OIL_AND_GAS.NS", "Oil & Gas"], ["^CNXINFRA", "Infra"],
+    ["^CNXPSE", "PSE"], ["^CNXMEDIA", "Media"], ["^CNXCONSUM", "Consumption"], ["NIFTY_CONSR_DURBL.NS", "Consumer Durables"],
+    ["^CNXCMDT", "Commodities"], ["NIFTY_CHEMICALS.NS", "Chemicals"], ["NIFTY_IND_DEFENCE.NS", "Defence"], ["^CNXMNC", "MNC"]
+  ],
+  "stocks": [
+    ["HDFCBANK.NS", "HDFC Bank", "Bank"], ["ICICIBANK.NS", "ICICI Bank", "Bank"], ["AXISBANK.NS", "Axis Bank", "Bank"],
+    ["KOTAKBANK.NS", "Kotak Bank", "Bank"], ["SBIN.NS", "SBI", "Bank"],
+    ["BAJFINANCE.NS", "Bajaj Finance", "Fin Services"], ["BAJAJFINSV.NS", "Bajaj Finserv", "Fin Services"],
+    ["HDFCLIFE.NS", "HDFC Life", "Fin Services"], ["SBILIFE.NS", "SBI Life", "Fin Services"],
+    ["SHRIRAMFIN.NS", "Shriram Finance", "Fin Services"], ["JIOFIN.NS", "Jio Financial", "Fin Services"],
+    ["TCS.NS", "TCS", "IT"], ["INFY.NS", "Infosys", "IT"], ["HCLTECH.NS", "HCL Tech", "IT"], ["TECHM.NS", "Tech Mahindra", "IT"], ["WIPRO.NS", "Wipro", "IT"],
+    ["BAJAJ-AUTO.NS", "Bajaj Auto", "Auto"], ["EICHERMOT.NS", "Eicher Motors", "Auto"], ["M&M.NS", "M&M", "Auto"],
+    ["MARUTI.NS", "Maruti Suzuki", "Auto"], ["TMPV.NS", "Tata Motors PV", "Auto"],
+    ["HINDUNILVR.NS", "HUL", "FMCG"], ["ITC.NS", "ITC", "FMCG"], ["NESTLEIND.NS", "Nestle India", "FMCG"], ["TATACONSUM.NS", "Tata Consumer", "FMCG"],
+    ["SUNPHARMA.NS", "Sun Pharma", "Pharma"], ["CIPLA.NS", "Cipla", "Pharma"], ["DRREDDY.NS", "Dr Reddy's", "Pharma"],
+    ["APOLLOHOSP.NS", "Apollo Hospitals", "Healthcare"], ["MAXHEALTH.NS", "Max Healthcare", "Healthcare"],
+    ["TATASTEEL.NS", "Tata Steel", "Metal"], ["JSWSTEEL.NS", "JSW Steel", "Metal"], ["HINDALCO.NS", "Hindalco", "Metal"],
+    ["RELIANCE.NS", "Reliance", "Energy"], ["ONGC.NS", "ONGC", "Energy"], ["COALINDIA.NS", "Coal India", "Energy"],
+    ["NTPC.NS", "NTPC", "Power"], ["POWERGRID.NS", "Power Grid", "Power"],
+    ["LT.NS", "L&T", "Infra"], ["ADANIPORTS.NS", "Adani Ports", "Infra"], ["ADANIENT.NS", "Adani Ent", "Infra"], ["BEL.NS", "BEL", "Defence"],
+    ["ULTRACEMCO.NS", "UltraTech Cement", "Cement"], ["GRASIM.NS", "Grasim", "Cement"],
+    ["TITAN.NS", "Titan", "Consumer"], ["TRENT.NS", "Trent", "Consumer"], ["ASIANPAINT.NS", "Asian Paints", "Consumer"],
+    ["ETERNAL.NS", "Eternal (Zomato)", "Consumer"], ["INDIGO.NS", "InterGlobe (IndiGo)", "Aviation"], ["BHARTIARTL.NS", "Bharti Airtel", "Telecom"]
+  ]
+}

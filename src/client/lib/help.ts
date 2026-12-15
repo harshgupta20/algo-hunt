@@ -8,6 +8,10 @@ type Help = TooltipContent;
 
 export const HELP = {
   nav: {
+    research: {
+      title: 'Research — NIFTY research dashboard',
+      body: 'Time-cycle turn dates, framework tests, the top-down scanner (world → indices → sectors → themes → stocks), the events calendar, filings and your portfolios. ⟳ Refresh inside it downloads fresh data and rebuilds it (local app only).',
+    },
     copilot: {
       title: 'Co-pilot — virtual F&O account',
       body: 'Give it your strategies and risk rules: it trades their alerts by itself with virtual money and live prices, sizes every trade by its stop-loss, and stops at your limits (open trades, daily loss, losses in a row). Nothing is sent to your broker.',

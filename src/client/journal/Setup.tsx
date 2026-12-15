@@ -100,7 +100,13 @@ export function Setup({ d }: { d: JournalData }) {
               <div className={clsx('grid grid-cols-[minmax(10rem,16rem)_minmax(7rem,10rem)_9rem_auto] items-center gap-2', a.archived && 'opacity-60')}>
                 <input aria-label="Account name" className="input py-1 text-xs" value={a.name} onChange={(e) => up({ name: e.target.value })} />
                 <input aria-label="Broker" className="input py-1 text-xs" placeholder="optional" value={a.broker ?? ''} onChange={(e) => up({ broker: e.target.value || null })} />
-                <NumberInput label="Capital" className="input py-1 text-xs tabular-nums" min={0} step={1000} placeholder="₹ in the account" value={a.capital} onChange={(v) => up({ capital: v > 0 ? v : null })} />
+                {a.funds?.length ? (
+                  <Tooltip content={{ title: 'Capital from Funds', body: 'This account’s capital is the total of the funds added and withdrawn in Holdings → Funds. Change it there.' }}>
+                    <span className="px-1 text-xs tabular-nums text-slate-300">{(a.capital ?? 0).toLocaleString('en-IN')} <span className="text-[10px] text-slate-500">from Funds</span></span>
+                  </Tooltip>
+                ) : (
+                  <NumberInput label="Capital" className="input py-1 text-xs tabular-nums" min={0} step={1000} placeholder="₹ in the account" value={a.capital} onChange={(v) => up({ capital: v > 0 ? v : null })} />
+                )}
                 <span className="flex items-center gap-0.5">
                   <IconButton help={a.archived ? J.setup.unarchive : J.setup.archive} onClick={() => up({ archived: !a.archived })}>
                     {a.archived ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}

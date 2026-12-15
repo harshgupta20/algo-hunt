@@ -78,7 +78,12 @@ export const J = {
   col: {
     stock: { title: 'Stock', body: 'The stock (with its company name and sector from the NSE / BSE lists).' } satisfies H,
     account: { title: 'Account', body: 'The account the trade is in.' } satisfies H,
-    strategy: { title: 'Strategy', body: 'The strategy on the trade’s first row.' } satisfies H,
+    strategy: { title: 'Strategy', body: 'The strategy on the trade’s first row.', note: 'For strategies named Advanced GFS or GFS, a tag shows whether the setup still holds today (research scanner).' } satisfies H,
+    rsiS: { title: 'S — son (daily RSI)', body: 'RSI(14) on daily closes, from the research scanner’s last run. Green ≥ 60 (darker ≥ 70), red < 40 (darker < 30).' } satisfies H,
+    rsiF: { title: 'F — father (weekly RSI)', body: 'RSI(14) on weekly closes, from the research scanner’s last run. Green ≥ 60 (darker ≥ 70), red < 40 (darker < 30).' } satisfies H,
+    rsiG: { title: 'G — grandfather (monthly RSI)', body: 'RSI(14) on monthly closes, from the research scanner’s last run. Green ≥ 60 (darker ≥ 70), red < 40 (darker < 30).' } satisfies H,
+    signal: { title: 'GFS signal', body: 'Advanced GFS · GFS (dip to 40) · F & G ≥ 60 · F lost 60 (reversal) · Bearish < 40 — from the S / F / G RSI levels (research scanner).' } satisfies H,
+    activity: { title: 'Activity', body: 'Filings, corporate actions, results, deals, insider trades, shareholding changes and news in the last 7 days, and the next ex-date or board meeting. All of it is in Activity below the table.' } satisfies H,
     tags: { title: 'Setups', body: 'The setups / tags on the trade’s rows.' } satisfies H,
     bought: { title: 'Bought', body: 'The first Buy’s date.' } satisfies H,
     sold: { title: 'Sold', body: 'The day the last shares were sold.' } satisfies H,

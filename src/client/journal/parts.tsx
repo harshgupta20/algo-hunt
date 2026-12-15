@@ -8,6 +8,28 @@ import { Tooltip, type TooltipContent } from '../components/Tooltip';
 import { pct, pnlClass } from '../equity/format';
 import { inr, rupees } from './hide';
 
+/** Each account its own colour (by its place in the list: Groww, Zerodha …) — the same everywhere in the Journal. */
+const ACCOUNT_TONES = [
+  'border-sky-500/50 bg-sky-500/15 text-sky-300',
+  'border-emerald-500/50 bg-emerald-500/15 text-emerald-300',
+  'border-violet-500/50 bg-violet-500/15 text-violet-300',
+  'border-amber-500/50 bg-amber-500/15 text-amber-300',
+  'border-rose-500/50 bg-rose-500/15 text-rose-300',
+  'border-teal-500/50 bg-teal-500/15 text-teal-300',
+  'border-fuchsia-500/50 bg-fuchsia-500/15 text-fuchsia-300',
+  'border-lime-500/50 bg-lime-500/15 text-lime-300',
+];
+export function accountTone(name: string, accounts: readonly string[]): string {
+  let i = accounts.indexOf(name);
+  if (i < 0) i = [...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0);
+  return ACCOUNT_TONES[i % ACCOUNT_TONES.length]!;
+}
+
+/** An account's name as a coloured tag. */
+export const AccountTag = ({ name, accounts }: { name: string; accounts: readonly string[] }) => (
+  <span className={clsx('inline-block whitespace-nowrap rounded border px-1.5 py-px font-sans text-[11px] font-medium', accountTone(name, accounts))}>{name}</span>
+);
+
 export const th = 'px-2.5 py-2 font-medium whitespace-nowrap text-left uppercase tracking-wide';
 export const td = 'px-2.5 py-1.5 whitespace-nowrap align-middle tabular-nums';
 

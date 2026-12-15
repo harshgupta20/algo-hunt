@@ -1,5 +1,6 @@
 /**
- * The equity universe: every NSE cash stock (equity series — no -BE / -SM / bond series), every BSE stock (no ETFs,
+ * The equity universe: every NSE cash stock (equity series, and trade-for-trade -BE series under its plain symbol —
+ * no -SM / bond series), every BSE stock (no ETFs,
  * funds or bonds; keyed "SYMBOL.BSE") and every NSE and BSE index (indices.ts), from Kite's instrument lists,
  * refreshed once a day and kept in memory plus a small file next to the app's other local data
  * (data/equity-instruments.json) so a restart works before Kite is logged in. Never in the database. Index lists
@@ -53,7 +54,10 @@ export interface UniverseDeps {
 
 interface Snapshot {
   fetchedAt: number;
-  stocks: Array<{ symbol: string; name: string; token: number }>;
+  /** kite: Kite's tradingsymbol when it isn't the symbol (a -BE series stock: KABRAEXTRU → KABRAEXTRU-BE). */
+  stocks: Array<{ symbol: string; name: string; token: number; kite?: string }>;
+  /** 2 = -BE series stocks included; older files are refreshed from Kite. */
+  v?: number;
   /** NSE and BSE indices (key as in indices.ts). Missing in a file saved before indices were added. */
   indices?: Array<{ symbol: string; name: string; token: number }>;
   /** BSE stocks by Kite's BSE symbol. Missing in a file saved before BSE stocks were added. */
@@ -67,10 +71,16 @@ const EQ_SYMBOL = /^[A-Z0-9&]+(?:-[A-Z0-9&]{3,})*$/;
 
 export function stocksFromKite(rows: KiteRow[]): Snapshot['stocks'] {
   const out: Snapshot['stocks'] = [];
+  const be: Snapshot['stocks'] = [];
   for (const r of rows) {
-    if (r.segment !== 'NSE' || r.instrument_type !== 'EQ' || !EQ_SYMBOL.test(r.tradingsymbol)) continue;
-    out.push({ symbol: r.tradingsymbol, name: (r.name ?? '').trim() || r.tradingsymbol, token: Number(r.instrument_token) });
+    if (r.segment !== 'NSE' || r.instrument_type !== 'EQ') continue;
+    const name = (r.name ?? '').trim() || r.tradingsymbol;
+    if (EQ_SYMBOL.test(r.tradingsymbol)) out.push({ symbol: r.tradingsymbol, name, token: Number(r.instrument_token) });
+    else if (r.tradingsymbol.endsWith('-BE') && EQ_SYMBOL.test(r.tradingsymbol.slice(0, -3))) be.push({ symbol: r.tradingsymbol.slice(0, -3), name, token: Number(r.instrument_token), kite: r.tradingsymbol });
   }
+  // A trade-for-trade (-BE) stock goes by its plain symbol, unless the plain symbol trades too
+  const have = new Set(out.map((s) => s.symbol));
+  for (const s of be) if (!have.has(s.symbol)) out.push(s);
   return out.sort((a, b) => a.symbol.localeCompare(b.symbol));
 }
 
@@ -124,7 +134,7 @@ export class Universe {
       const s = JSON.parse(readFileSync(this.file, 'utf8')) as Snapshot;
       if (!Array.isArray(s.stocks) || !s.stocks.length) return null;
       // Saved before indices / BSE stocks were added: usable, but due for a refresh from Kite.
-      return Array.isArray(s.indices) && Array.isArray(s.bse) ? s : { ...s, fetchedAt: 0 };
+      return Array.isArray(s.indices) && Array.isArray(s.bse) && s.v === 2 ? s : { ...s, fetchedAt: 0 };
     } catch {
       return null;
     }
@@ -149,7 +159,7 @@ export class Universe {
       return [] as KiteRow[];
     });
     const nifty = rows.find((r) => r.segment === 'INDICES' && r.tradingsymbol === 'NIFTY 50');
-    const s: Snapshot = { fetchedAt: this.now(), stocks: stocksFromKite(rows), indices: indicesFromKite(rows, bse), bse: bseStocksFromKite(bse), nifty50: nifty ? Number(nifty.instrument_token) : null };
+    const s: Snapshot = { v: 2, fetchedAt: this.now(), stocks: stocksFromKite(rows), indices: indicesFromKite(rows, bse), bse: bseStocksFromKite(bse), nifty50: nifty ? Number(nifty.instrument_token) : null };
     if (!s.stocks.length) throw new Error('Kite returned no NSE stocks');
     this.writeFile(s);
     log.info({ stocks: s.stocks.length, bse: s.bse!.length, indices: s.indices!.length }, 'equity stock list refreshed');
@@ -224,7 +234,7 @@ export class Universe {
       const turnoverCr = liquid?.cr.get(s.symbol) ?? null;
       if (turnoverCr !== null) for (const t of EQ_LIQUID_TIERS) if (turnoverCr >= t.minCr) presets.push(t.preset);
       const twin = nseTwin.get(s.symbol);
-      return { symbol: s.symbol, name: s.name, token: s.token, sector: l?.sector ?? null, presets, exchange: 'NSE', ...(twin ? { twin: bseStockKey(twin) } : {}), ...nseCap(s.symbol), ...(liquid ? { turnoverCr } : {}) };
+      return { symbol: s.symbol, name: s.name, token: s.token, sector: l?.sector ?? null, presets, exchange: 'NSE', ...(s.kite ? { kite: s.kite } : {}), ...(twin ? { twin: bseStockKey(twin) } : {}), ...nseCap(s.symbol), ...(liquid ? { turnoverCr } : {}) };
     });
     const nse = new Map(stocks.map((s) => [s.symbol, s]));
     const indexKeys = new Set(indices.map((ix) => ix.symbol));

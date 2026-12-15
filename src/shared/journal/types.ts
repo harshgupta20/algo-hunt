@@ -21,6 +21,17 @@ export interface JrAccount {
   archived: boolean;
   /** Its own brokerage / DP rates (null or absent: its broker's — Zerodha, Groww — see charges.ts). */
   charges?: JrAccountCharges | null;
+  /** Money added to (+) or taken out of (−) the account, dated. When there are any, `capital` is their sum. */
+  funds?: JrFund[];
+}
+
+/** One deposit (amount > 0) or withdrawal (amount < 0) of an account's funds. */
+export interface JrFund {
+  id: string;
+  /** 'YYYY-MM-DD'. */
+  date: string;
+  amount: number;
+  note: string | null;
 }
 
 /** Brokerage per executed order: `pct` % of the value, at most ₹`max`, at least ₹`min` (null: no cap / floor). */

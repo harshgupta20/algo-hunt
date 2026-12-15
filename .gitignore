@@ -27,3 +27,15 @@ backups/
 
 # Python bytecode (scripts/equity-verify/oracle)
 __pycache__/
+
+# Research tab (research/): the scripts are tracked; downloaded data, generated output and your portfolios are not
+/research/data/
+/research/dashboard.html
+/research/scanner_hist.js
+/research/framework.json
+/research/results.json
+/research/topdown.json
+/research/topdown_hist.json
+/research/portfolios.json
+/research/portfolios.json.bak
+/research/journal_symbols.json
