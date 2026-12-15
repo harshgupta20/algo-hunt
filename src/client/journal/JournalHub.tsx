@@ -118,7 +118,7 @@ export function JournalHub() {
             <Tabs value={tab} onChange={go} items={TABS} />
           </div>
           {tab === 'overview' && <Overview d={d} onAccount={(a) => d.setView({ ...d.view, accounts: [a] })} onAdd={() => openForm({ order: null })} onSetup={() => go('setup')} onCharges={() => go('charges')} />}
-          {tab === 'holdings' && <Holdings d={d} onTrade={onTrade} />}
+          {tab === 'holdings' && <Holdings d={d} onTrade={onTrade} onEdit={(o) => openForm({ order: o })} />}
           {tab === 'trades' && <ClosedTrades d={d} onEdit={(o) => openForm({ order: o })} />}
           {tab === 'analysis' && <Analysis d={d} />}
           {tab === 'charges' && <Charges d={d} onSetup={() => go('setup')} />}

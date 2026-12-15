@@ -102,8 +102,11 @@ describe('equity service', () => {
     svc = new EquityService({ store, universe, candles: new CandleCache(kite, () => clock.now), kiteConnected: async () => connected, now: () => clock.now });
   });
 
-  it('the stock list keeps NSE equity series only (BAJAJ-AUTO yes, -BE / bonds no) with presets and sectors', async () => {
-    expect(stocksFromKite(KITE_ROWS as never).map((s) => s.symbol)).toEqual(['AAA', 'BAJAJ-AUTO', 'BBB']);
+  it('the stock list keeps NSE equity series (BAJAJ-AUTO yes, bonds no; a -BE stock by its plain symbol) with presets and sectors', async () => {
+    expect(stocksFromKite(KITE_ROWS as never).map((s) => s.symbol)).toEqual(['AAA', 'BAJAJ-AUTO', 'BBB', 'XYZ']);
+    expect(stocksFromKite(KITE_ROWS as never).find((s) => s.symbol === 'XYZ')).toMatchObject({ token: 4, kite: 'XYZ-BE' });
+    // the plain symbol trading too: the -BE row is left out
+    expect(stocksFromKite([...KITE_ROWS, { instrument_token: 6, tradingsymbol: 'AAA-BE', name: 'AAA LTD', segment: 'NSE', instrument_type: 'EQ' }] as never).filter((s) => s.symbol === 'AAA')).toEqual([{ symbol: 'AAA', name: 'AAA LTD', token: 1 }]);
     const { stocks } = await svc.stocks({});
     expect(stocks.find((s) => s.symbol === 'AAA')).toMatchObject({ sector: 'Banks', presets: ['ALL', 'NIFTY500', 'NIFTY50', 'NIFTY100'] });
     expect(stocks.find((s) => s.symbol === 'BBB')!.presets).toEqual(['ALL', 'FNO']);
@@ -111,7 +114,7 @@ describe('equity service', () => {
     expect((await svc.stocks({ search: 'baj' })).stocks.map((s) => s.symbol)).toEqual(['BAJAJ-AUTO']);
     const presets = await svc.presets();
     expect(presets.find((p) => p.preset === 'NIFTY50')).toMatchObject({ count: 1 });
-    expect(presets.find((p) => p.preset === 'ALL')).toMatchObject({ count: 3 });
+    expect(presets.find((p) => p.preset === 'ALL')).toMatchObject({ count: 4 });
   });
 
   it('indices: every NSE and BSE index Kite lists (not an ETF’s NAV), by group, found by their F&O names', async () => {

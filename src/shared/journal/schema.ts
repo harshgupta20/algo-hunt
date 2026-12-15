@@ -23,10 +23,17 @@ const item = z.object({ id: z.string().min(1).max(64), name, aliases, archived: 
 const rupees = z.number().min(0).max(1e6);
 const brokerage = z.object({ pct: z.number().min(0).max(5), max: rupees.nullable(), min: rupees.nullable() });
 const accountCharges = z.object({ delivery: brokerage, intraday: brokerage, dp: rupees, cdsl: rupees, buybackDp: rupees });
+/** A deposit (+) or withdrawal (−) of an account's funds. */
+const fund = z.object({
+  id: z.string().min(1).max(64),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  amount: z.number().min(-1e12).max(1e12).refine((v) => v !== 0, 'Amount can’t be 0'),
+  note: z.string().trim().max(120).nullable().default(null),
+});
 
 export const jrSettingsSchema: z.ZodType<JrSettings> = z.object({
   accounts: z
-    .array(item.extend({ broker: z.string().trim().max(60).nullable().default(null), capital: z.number().min(0).max(1e12).nullable().default(null), charges: accountCharges.nullable().optional() }))
+    .array(item.extend({ broker: z.string().trim().max(60).nullable().default(null), capital: z.number().min(0).max(1e12).nullable().default(null), charges: accountCharges.nullable().optional(), funds: z.array(fund).max(2000).optional() }))
     .max(JR_LIMITS.accounts)
     .superRefine(unique('accounts')),
   strategies: z.array(item).max(JR_LIMITS.items).superRefine(unique('strategies')),
