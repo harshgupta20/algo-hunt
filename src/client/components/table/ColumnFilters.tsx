@@ -10,7 +10,7 @@
  *
  * The filters live with the table on screen (not remembered); the logic is in ./filtering.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type ThHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, ListFilter, X } from 'lucide-react';
 import clsx from 'clsx';
@@ -120,11 +120,27 @@ const firstDesc = (type: FieldType) => type === 'number' || type === 'date' || t
 // ---- header cell -------------------------------------------------------------------------------
 
 /** A sortable, filterable `<th>`. `children` replaces the title text (the column's label is the default). */
-export function ColumnHead<T>({ table, k, className, children }: { table: Table<T>; k: string; className?: string; children?: ReactNode }) {
+export function ColumnHead<T>({
+  table,
+  k,
+  className,
+  children,
+  thProps,
+  after,
+}: {
+  table: Table<T>;
+  k: string;
+  className?: string;
+  children?: ReactNode;
+  /** More attributes for the <th> (drag to move, a width). */
+  thProps?: ThHTMLAttributes<HTMLTableCellElement>;
+  /** Shown at the end of the cell (a resize grip). */
+  after?: ReactNode;
+}) {
   const col = table.columns.find((c) => c.key === k);
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  if (!col) return <th className={className}>{children}</th>;
+  if (!col) return <th className={className} {...thProps}>{children}{after}</th>;
   const fields = fieldsOf(col);
   const sortField = fields.find((f) => !f.noSort);
   const sorted = table.sort && fields.some((f) => f.key === table.sort!.key) ? table.sort : null;
@@ -142,7 +158,7 @@ export function ColumnHead<T>({ table, k, className, children }: { table: Table<
     <span className={clsx(col.help && 'underline decoration-dotted decoration-slate-600 underline-offset-2')}>{children ?? col.label}</span>
   );
   return (
-    <th className={clsx(className, right && 'text-right')} aria-sort={sorted ? (sorted.desc ? 'descending' : 'ascending') : undefined}>
+    <th className={clsx(className, right && 'text-right')} aria-sort={sorted ? (sorted.desc ? 'descending' : 'ascending') : undefined} {...thProps}>
       <span className={clsx('inline-flex items-center gap-0.5', right && 'flex-row-reverse')}>
         <Tooltip content={sortField ? { ...help, note: T.sort.body } : help}>
           {sortField ? (
@@ -178,6 +194,7 @@ export function ColumnHead<T>({ table, k, className, children }: { table: Table<
         )}
       </span>
       {open && <FilterPopover table={table} col={col} anchor={anchor} onClose={() => setOpen(false)} />}
+      {after}
     </th>
   );
 }

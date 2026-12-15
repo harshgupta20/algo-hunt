@@ -53,7 +53,7 @@ import {
 import { istDate } from '../utils/marketTime';
 import { deliver, envChannelFactory, recentTelegramChats, telegramBotInfo, type ChannelFactory, type ChannelName } from './alerts/notifications';
 import { getConfig } from '../config/index';
-import { calendars, dateStartMs } from './calendar/MarketCalendar';
+import { calendars, dateStartMs, type MarketCalendar } from './calendar/MarketCalendar';
 import { CandleCache } from './data/CandleCache';
 import type { Quote, V2DataProvider } from './data/DataProvider';
 import type { ProductService } from './data/ProductService';
@@ -70,6 +70,7 @@ import { runOptionsBacktest } from './paper/optionsBacktest';
 import type { OptionsHistory } from './data/OptionsHistory';
 import { SplitHistory } from './data/SplitHistory';
 import { V2Scanner, type ScanOptions } from './scanner/V2Scanner';
+import type { CopilotStore } from './copilot/store';
 import { atmReference, resolveUnits, unitInstruments } from './universe/resolve';
 
 /** After a failed end-of-day paper sync, wait this long before trying again. */
@@ -95,6 +96,8 @@ export interface V2ServiceDeps {
   clock?: () => number;
   /** Upstox — every NSE / BSE contract a backtest reads (expired ones included): its history, its login's status, and a logout. */
   options?: { history: OptionsHistory; status: () => Promise<OptionsSourceStatus>; logout: () => Promise<void> };
+  /** The Co-pilot's account: the backup scanner trades and watches it too (absent = no co-pilot). */
+  copilot?: CopilotStore;
 }
 
 export const DEFAULT_CONFIG: ConnectionConfig = {
@@ -632,6 +635,18 @@ export class V2Service {
     const cals = calendars(await this.deps.store.calendar.list());
     const kite = this.candleCache.wrap(this.deps.provider, cals, () => this.now(), stats);
     return new SplitHistory(upstox, { instruments: (productId) => this.deps.store.instruments.forProduct(productId), candles: (q) => kite.getHistoricalCandles(q) });
+  }
+
+  /** The Co-pilot’s straddle backtest: an NSE / BSE product’s history (the index from Kite, every option from Upstox), or why not. */
+  async straddleSource(productId: string): Promise<{ history: OptionsHistory; cal: MarketCalendar; product: V2Product } | { why: string }> {
+    const [product] = await this.deps.store.products.list({ ids: [productId] });
+    if (!product) return { why: 'That product isn’t in the list — sync products first.' };
+    if (product.market === 'MCX') return { why: 'Upstox has no expired MCX contracts, so the straddle backtest covers NSE / BSE products only.' };
+    if (!product.hasOptions) return { why: `${product.symbol} has no options.` };
+    const up = await this.upstoxReady();
+    if ('why' in up) return up;
+    const history = await this.splitHistory(up.history, { fetched: 0, cached: 0 });
+    return { history, cal: calendars(await this.deps.store.calendar.list()).NSE, product };
   }
 
   /** Run a backtest on its route: the NSE / BSE part re-picked on Kite + Upstox, the rest on Kite — one result. */

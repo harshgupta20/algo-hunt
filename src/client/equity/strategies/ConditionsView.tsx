@@ -12,7 +12,7 @@ import type { EqGroup, EqTimeframe, ValidationIssue } from '@/shared/equity';
 import { Tooltip } from '../../components/Tooltip';
 import { E } from '../help';
 import { GroupEditor } from './ConditionEditor';
-import { SimpleLegs } from './SimpleLegs';
+import { SimpleLegs } from './SimpleLegsView';
 import { simpleIssue } from './simpleLegs';
 
 export function ConditionsView({

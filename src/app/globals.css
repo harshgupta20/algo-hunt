@@ -341,3 +341,9 @@ html[data-jr-hide] [data-unit='₹'] {
   color: transparent;
   text-shadow: 0 0 7px rgb(var(--slate-300));
 }
+
+/* Co-pilot → Hide figures: the same — number boxes blurred until clicked into (the figures themselves show as ****). */
+html[data-cp-hide] input[type='number']:not(:focus) {
+  color: transparent;
+  text-shadow: 0 0 7px rgb(var(--slate-300));
+}

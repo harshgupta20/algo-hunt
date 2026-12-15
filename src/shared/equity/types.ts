@@ -190,6 +190,8 @@ export interface EqStock {
   index?: true;
   /** A stock's exchange (indices have none). */
   exchange?: EqExchange;
+  /** Kite's tradingsymbol when it isn't the symbol: a trade-for-trade NSE stock (KABRAEXTRU → KABRAEXTRU-BE). */
+  kite?: string;
   /** The same company on the other exchange (an NSE stock's BSE key, a BSE stock's NSE symbol). */
   twin?: string;
   /** Market capitalisation in ₹ crore (null = not in the lists). */

@@ -18,7 +18,10 @@ export function UpstoxRedirect() {
   const [message, setMessage] = useState('Connecting to Upstox…');
 
   useEffect(() => {
-    const back = (q: string) => router.replace(`/v2?tab=backtest&${q}`);
+    // A login started from the Co-pilot's straddle backtest returns there (it sets this before leaving).
+    const returnTo = sessionStorage.getItem('upstox-return');
+    sessionStorage.removeItem('upstox-return');
+    const back = (q: string) => router.replace(returnTo === '/copilot?tab=straddle' ? `${returnTo}&${q}` : `/v2?tab=backtest&${q}`);
     const code = params.get('code');
     const state = params.get('state');
     const error = params.get('error') ?? params.get('error_description');

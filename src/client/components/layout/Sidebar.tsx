@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Tooltip } from '../Tooltip';
 import { HELP } from '../../lib/help';
 import clsx from 'clsx';
-import { CandlestickChart, Layers, NotebookPen, Radar, Settings } from 'lucide-react';
+import { CandlestickChart, Compass, FlaskConical, Layers, NotebookPen, Radar, Settings } from 'lucide-react';
 
 export const NAV = [
   // The whole market at a glance (indices, sectors, stocks, F&O, flows, world, news).
@@ -14,8 +14,12 @@ export const NAV = [
   { to: '/equity', label: 'Equity', icon: CandlestickChart, help: HELP.nav.equity },
   // Futures & Options: strategies connected to any product (NSE / BSE / MCX) → alerts, paper trades, backtests.
   { to: '/v2', label: 'Futures & Options', icon: Layers, help: HELP.nav.v2 },
+  // Co-pilot: a virtual-money F&O account that trades the chosen strategies' alerts inside the risk rules.
+  { to: '/copilot', label: 'Co-pilot', icon: Compass, help: HELP.nav.copilot },
   // Journal: your own trades across accounts — holdings, P&L, R, return on capital (app + Google Form sheet).
   { to: '/journal', label: 'Journal', icon: NotebookPen, help: HELP.nav.journal },
+  // Research: the NIFTY research dashboard (time cycles, top-down scanner, events, filings, portfolios) from research/.
+  { to: '/research', label: 'Research', icon: FlaskConical, help: HELP.nav.research },
   // Kite login, appearance and desktop notifications.
   { to: '/settings', label: 'Settings', icon: Settings, help: HELP.nav.settings },
 ];

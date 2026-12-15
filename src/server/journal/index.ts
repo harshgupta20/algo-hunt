@@ -29,7 +29,7 @@ export function createJournalModule(deps: {
     const out = new Map<number, { ltp: number; prevClose: number | null }>();
     for (let i = 0; i < stocks.length; i += 500) {
       // NSE stocks are their symbol; a BSE stock's key is "SYMBOL.BSE"
-      const keys = stocks.slice(i, i + 500).map((s) => (s.symbol.endsWith('.BSE') ? `BSE:${s.symbol.slice(0, -4)}` : `NSE:${s.symbol}`));
+      const keys = stocks.slice(i, i + 500).map((s) => (s.symbol.endsWith('.BSE') ? `BSE:${s.symbol.slice(0, -4)}` : `NSE:${s.kite ?? s.symbol}`));
       const res = await deps.kite((kc) => withKiteRetry(() => kc.getQuote(keys)));
       for (const v of Object.values(res ?? {})) out.set(Number(v.instrument_token), { ltp: v.last_price, prevClose: v.ohlc?.close || null });
     }

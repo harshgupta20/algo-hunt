@@ -50,6 +50,8 @@ export interface JournalStock {
   name: string;
   token: number;
   sector: string | null;
+  /** Kite's tradingsymbol when it isn't the symbol (a -BE series stock). */
+  kite?: string;
   /** NSE's size groups it is in (NIFTY50, MIDCAP150 …) — for its size index. */
   presets?: readonly string[];
 }

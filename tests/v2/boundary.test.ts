@@ -31,7 +31,7 @@ const FORBIDDEN_SERVER = [/\/mcx(\/|$)/, /services\/live\//, /services\/strategy
 
 describe('V2 module boundaries', () => {
   it('shared/v2 depends on nothing but itself and zod', () => {
-    for (const f of files('src/shared/v2')) for (const spec of imports(f)) expect(spec.startsWith('./') || spec === 'zod', `${relative(ROOT, f)} imports ${spec}`).toBe(true);
+    for (const f of files('src/shared/v2')) for (const spec of imports(f)) expect(spec.startsWith('./') || spec === 'zod', `${relative(ROOT, f).replace(/\\/g, '/')} imports ${spec}`).toBe(true);
   });
 
   it('server/v2 never imports MCX V2 or V1 business modules', () => {
@@ -39,7 +39,7 @@ describe('V2 module boundaries', () => {
     expect(list.length).toBeGreaterThan(10);
     for (const f of list) {
       for (const spec of imports(f)) {
-        expect(FORBIDDEN_SERVER.some((re) => re.test(spec)) || spec === '@ash/shared', `${relative(ROOT, f)} imports ${spec}`).toBe(false);
+        expect(FORBIDDEN_SERVER.some((re) => re.test(spec)) || spec === '@ash/shared', `${relative(ROOT, f).replace(/\\/g, '/')} imports ${spec}`).toBe(false);
       }
     }
   });
@@ -48,17 +48,17 @@ describe('V2 module boundaries', () => {
     for (const f of files('src/client/v2')) {
       for (const spec of imports(f)) {
         const bad = /(^|\/)(views|context|mcx)\//.test(spec) || /lib\/(strategyText|signals|alertView|api)/.test(spec) || spec === '@ash/shared' || /shared\/mcx/.test(spec);
-        expect(bad, `${relative(ROOT, f)} imports ${spec}`).toBe(false);
+        expect(bad, `${relative(ROOT, f).replace(/\\/g, '/')} imports ${spec}`).toBe(false);
       }
     }
   });
 
   it('the rest of the app imports V2 only at the wiring points', () => {
     // background: the live worker inside the app
-    const allowed = new Set(['src/server/api/context.ts', 'src/server/api/routes.ts', 'src/app/api/cron/tick/route.ts', 'src/server/api/controllers/v2Controller.ts', 'src/server/workers/v2Live.ts', 'src/server/background.ts']);
-    const others = [...files('src/server'), ...files('src/client'), ...files('src/app'), ...files('src/shared')].filter((f) => !/\/v2\//.test(relative(ROOT, f)));
+    const allowed = new Set(['src/server/api/context.ts', 'src/server/api/routes.ts', 'src/app/api/cron/tick/route.ts', 'src/server/api/controllers/v2Controller.ts', 'src/server/workers/v2Live.ts', 'src/server/background.ts', 'src/server/api/controllers/copilotController.ts', 'src/app/(dashboard)/copilot/page.tsx']);
+    const others = [...files('src/server'), ...files('src/client'), ...files('src/app'), ...files('src/shared')].filter((f) => !/\/v2\//.test(relative(ROOT, f).replace(/\\/g, '/')));
     for (const f of others) {
-      const rel = relative(ROOT, f);
+      const rel = relative(ROOT, f).replace(/\\/g, '/');
       if (allowed.has(rel) || /components\/layout\//.test(rel)) continue;
       for (const spec of imports(f)) expect(/(server|shared|client)\/v2(\/|$)|^\.\.?\/v2(\/|$)/.test(spec), `${rel} imports ${spec}`).toBe(false);
     }
@@ -72,12 +72,12 @@ describe('Equity module boundaries (independent of F&O / V2)', () => {
   it('shared/equity depends on nothing but itself and zod', () => {
     const list = files('src/shared/equity');
     expect(list.length).toBeGreaterThan(3);
-    for (const f of list) for (const spec of imports(f)) expect(spec.startsWith('./') || spec === 'zod', `${relative(ROOT, f)} imports ${spec}`).toBe(true);
+    for (const f of list) for (const spec of imports(f)) expect(spec.startsWith('./') || spec === 'zod', `${relative(ROOT, f).replace(/\\/g, '/')} imports ${spec}`).toBe(true);
   });
 
   it('equity never imports V2, and V2 never imports equity', () => {
-    for (const f of [...files('src/server/equity'), ...files('src/client/equity'), ...files('src/shared/equity')]) for (const spec of imports(f)) expect(V2.test(spec), `${relative(ROOT, f)} imports ${spec}`).toBe(false);
-    for (const f of [...files('src/server/v2'), ...files('src/client/v2'), ...files('src/shared/v2')]) for (const spec of imports(f)) expect(EQUITY.test(spec), `${relative(ROOT, f)} imports ${spec}`).toBe(false);
+    for (const f of [...files('src/server/equity'), ...files('src/client/equity'), ...files('src/shared/equity')]) for (const spec of imports(f)) expect(V2.test(spec), `${relative(ROOT, f).replace(/\\/g, '/')} imports ${spec}`).toBe(false);
+    for (const f of [...files('src/server/v2'), ...files('src/client/v2'), ...files('src/shared/v2')]) for (const spec of imports(f)) expect(EQUITY.test(spec), `${relative(ROOT, f).replace(/\\/g, '/')} imports ${spec}`).toBe(false);
   });
 
   it('server/equity reaches outside itself only for low-level building blocks', () => {
@@ -92,7 +92,7 @@ describe('Equity module boundaries (independent of F&O / V2)', () => {
           const target = join(f, '..', spec);
           ok = target.startsWith(own) || buildingBlocks.includes(target);
         } else ok = spec === '@/shared/equity' || spec === 'pg' || spec === 'zod' || spec.startsWith('node:');
-        expect(ok, `${relative(ROOT, f)} imports ${spec}`).toBe(true);
+        expect(ok, `${relative(ROOT, f).replace(/\\/g, '/')} imports ${spec}`).toBe(true);
       }
     }
   });

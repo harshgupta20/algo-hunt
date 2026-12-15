@@ -78,6 +78,7 @@ export function PickCell({
   rows,
   editor,
   className,
+  selectClassName,
 }: {
   kind: 'account' | 'strategy';
   value: string | null;
@@ -88,6 +89,8 @@ export function PickCell({
   rows: Array<JrOrder | undefined>;
   editor: ReturnType<typeof useRowEdit>;
   className?: string;
+  /** Colours the picker itself (an account's colour). */
+  selectClassName?: string;
 }) {
   const list = (kind === 'account' ? settings.accounts : settings.strategies).filter((x) => !x.archived).map((x) => x.name);
   const options = value && !list.includes(value) ? [...list, value] : list;
@@ -110,7 +113,7 @@ export function PickCell({
         <select
           aria-label={kind === 'account' ? 'Account' : 'Strategy'}
           disabled={editor.pending}
-          className="max-w-[11rem] cursor-pointer truncate rounded border border-transparent bg-transparent px-1 py-0.5 text-xs text-slate-300 hover:border-ink-600 focus:border-accent"
+          className={clsx('max-w-[11rem] cursor-pointer truncate rounded border px-1 py-0.5 text-xs hover:border-ink-600 focus:border-accent', selectClassName ?? 'border-transparent bg-transparent text-slate-300')}
           value={value ?? NONE}
           onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
