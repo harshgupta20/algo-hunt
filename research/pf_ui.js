@@ -24,7 +24,7 @@
  // always offer Portfolio 1-3; an untouched default "My Portfolio" becomes "Portfolio 1"
  const ensure3=()=>{let ch=false;S.profiles.forEach((p,i)=>{if(p.name==='My Portfolio'&&!p.holdings.length){p.name='Portfolio '+(i+1);ch=true;}});while(S.profiles.length<3){S.profiles.push({id:newId(),name:'Portfolio '+(S.profiles.length+1),holdings:[]});ch=true;}return ch;};
  let cur=localStorage.getItem('pfCur')||ALL;
- let sf='all',saved=http?'':'local',open=null,hubTab='all',edit=null,pick=null,pk='value',pd=-1,ftype='all',onlyNew=false,showN=40;
+ let sf='all',saved=http?'':'local',open=null,hubTab='all',edit=null,pick=null,pk='value',pd=-1,ftype='all',onlyNew=false,showN=40,exitK=null,exitR=null;
  // items newer than the previous visit are marked "new"
  const seenKey='pfSeen',prevSeen=localStorage.getItem(seenKey)||'';try{localStorage.setItem(seenKey,nowT);}catch(e){}
  const prof=()=>S.profiles.find(p=>p.id===cur);
@@ -36,13 +36,27 @@
  const keyOf=r=>r.pr.id+':'+r.h.sym;
  const posR=r=>Object.assign(pos(r.h),{pr:r.pr,key:keyOf(r)});
  const findKey=k=>{for(const p of S.profiles)for(const h of p.holdings)if(p.id+':'+h.sym===k)return{h,pr:p};return null;};
+ // ---- exits: a sold position (stop loss hit, target hit or your own sale) moves to the portfolio's closed trades ----
+ const EXR={sl:['crit','Stop loss hit'],target:['good','🎯 Target hit'],manual:['neutral','Sold']};
+ const closedRows=()=>(isAll()?S.profiles:[prof()]).flatMap(p=>(p.closed||[]).filter(c=>sf==='all'||(sf==='none'?!c.strategy:c.strategy===sf)).map(c=>({c,pr:p})));
+ const cPl=c=>(+c.qty||0)*((+c.exitPrice||0)-(+c.price||0)),cPlp=c=>c.price?c.exitPrice/c.price-1:null;
+ const cR=c=>c.sl&&c.price>c.sl?(c.exitPrice-c.price)/(c.price-c.sl):null;
+ const heldD=c=>c.date&&c.exitDate?Math.max(0,Math.round((Date.parse(c.exitDate)-Date.parse(c.date))/864e5)):null;
+ // sell q of the holding at px on d; what stays open keeps its average price
+ const bookExit=(r,q,px,d,reason)=>{const h=r.h;(r.pr.closed=r.pr.closed||[]).push({id:newId(),sym:h.sym,qty:q,price:+h.price,date:h.date||null,exitPrice:px,exitDate:d,reason,sl:h.sl??null,target:h.target??null,...(h.strategy?{strategy:h.strategy}:{}),...(h.note?{note:h.note}:{})});
+   const left=+((+h.qty)-q).toFixed(6);if(left>0)h.qty=left;else r.pr.holdings=r.pr.holdings.filter(z=>z!==h);};
+ // undo an exit: the shares go back into the holding (averaged in if the stock is still held)
+ const undoExit=(pr,id)=>{const c=(pr.closed||[]).find(z=>z.id===id);if(!c)return;const ex=pr.holdings.find(z=>z.sym===c.sym);
+   if(ex){if(ex.qty&&ex.price){ex.price=+((ex.qty*ex.price+c.qty*c.price)/(ex.qty+c.qty)).toFixed(2);ex.qty=ex.qty+c.qty;}else{ex.qty=(ex.qty||0)+c.qty;ex.price=c.price;}}
+   else pr.holdings.push({sym:c.sym,qty:c.qty,price:c.price,date:c.date,note:c.note||'',sl:c.sl,target:c.target,...(c.strategy?{strategy:c.strategy}:{})});
+   pr.closed=pr.closed.filter(z=>z!==c);};
  // does the entry strategy still hold today?
  const stratChk=(h,x)=>{const s=(h.strategy||'').toLowerCase();if(!s||!x||!X.SIG)return '';
    if(s==='advanced gfs')return x.adv?tag('good','setup intact'):tag('warn','now: '+(X.SIG[x.signal]?X.SIG[x.signal][1]:'no setup'));
    if(s==='gfs')return x.rsi.w>=60&&x.rsi.m>=60?tag('good','F & G still ≥ 60'):tag('warn','F / G lost 60');return '';};
  const save=async()=>{S.updated=Date.now();try{localStorage.setItem('pfData',JSON.stringify(S));}catch(e){}
-   if(http){try{const r=await fetch('/portfolios',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard':'1'},body:JSON.stringify(S)});saved=r.ok?'file':'local';}catch(e){saved='local';}}else saved='local';paintSave();};
- if(http)fetch('/portfolios',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(o=>{if(o&&o.pinReset>(S.pinReset||0)){S.pinReset=o.pinReset;if(dropOld()){save();pub();render();}}if(valid(o)&&(o.updated||0)>(S.updated||0)){S=o;if(ensure3())save();if(typeof dropOld==='function'&&dropOld())save();pub();if(cur!==ALL&&!S.profiles.some(p=>p.id===cur))cur=ALL;saved='file';render();}else if((S.updated||0)>((o&&o.updated)||0))save();else{saved='file';paintSave();}}).catch(()=>{saved='local';paintSave();});
+   if(http){try{const r=await fetch((window.RESEARCH_API||'')+'/portfolios',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard':'1'},body:JSON.stringify(S)});saved=r.ok?'file':'local';}catch(e){saved='local';}}else saved='local';paintSave();};
+ if(http)fetch((window.RESEARCH_API||'')+'/portfolios',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(o=>{if(o&&o.pinReset>(S.pinReset||0)){S.pinReset=o.pinReset;if(dropOld()){save();pub();render();}}if(valid(o)&&(o.updated||0)>(S.updated||0)){S=o;if(ensure3())save();if(typeof dropOld==='function'&&dropOld())save();pub();if(cur!==ALL&&!S.profiles.some(p=>p.id===cur))cur=ALL;saved='file';render();}else if((S.updated||0)>((o&&o.updated)||0))save();else{saved='file';paintSave();}}).catch(()=>{saved='local';paintSave();});
  if(ensure3())save();if(cur!==ALL&&!S.profiles.some(p=>p.id===cur))cur=ALL;
  // ---- PIN lock: the Portfolio tab stays hidden until the PIN / password is entered. Only a salted PBKDF2 hash is stored.
  // It is a screen lock for this dashboard – portfolios.json and dashboard.html themselves are not encrypted.
@@ -139,24 +153,42 @@
      o.st==='sl'?'⛔ <b>Stop loss hit – '+nm(p)+'</b>: last '+rs2(p.ltp)+' ≤ stop loss '+rs2(o.sl)+(o.slD?' (first closed below it on '+dshort(o.slD)+')':''):
      o.st==='nearSl'?'⚠️ <b>Near stop loss – '+nm(p)+'</b>: '+rs2(p.ltp)+' is '+pu(-o.dSl)+' above stop loss '+rs2(o.sl):'↗ <b>Near target – '+nm(p)+'</b>: '+rs2(p.ltp)+' is '+pu(o.dTg)+' below target '+rs2(o.tg);
    const ord={tgt:0,sl:1,nearSl:2,nearTg:3};L.sort((a,b)=>ord[a.o.st]-ord[b.o.st]);
-   return '<div class="callout'+(L.some(z=>z.o.st==='tgt')?' blue':'')+'" style="margin:0 0 12px"><b>Stop loss & target alerts</b> <span class="note">(last close, '+(T.items.find(i=>i.grp==='stocks')||{}).date+')</span><ul class="tight">'+L.map(z=>'<li>'+line(z)+'</li>').join('')+'</ul></div>';};
+   const xb=({p,o})=>(o.st==='sl'||o.st==='tgt')&&p.h.qty&&p.h.price?' <button class="btn pfXit" data-key="'+p.key+'" data-r="'+(o.st==='sl'?'sl':'target')+'" title="Record the sale: moves it to Closed trades with the booked P&L">Book exit at '+(o.st==='sl'?'stop loss':'target')+'</button>':'';
+   return '<div class="callout'+(L.some(z=>z.o.st==='tgt')?' blue':'')+'" style="margin:0 0 12px"><b>Stop loss & target alerts</b> <span class="note">(last close, '+(T.items.find(i=>i.grp==='stocks')||{}).date+')</span><ul class="tight">'+L.map(z=>'<li>'+line(z)+xb(z)+'</li>').join('')+'</ul></div>';};
+ // the exit / sell form, under the holding's row; the reason fills in the price and the date it was first hit
+ const exitPre=(p,reason)=>{const o=rr(p)||{};return reason==='sl'?{px:o.sl||'',d:o.slD||today}:reason==='target'?{px:o.tg||'',d:o.tgD||today}:{px:p.ltp??'',d:today};};
+ const exitForm=p=>{const h=p.h,o=rr(p),reason=exitR||(o&&o.st==='sl'?'sl':o&&o.st==='tgt'?'target':'manual'),pre=exitPre(p,reason);
+   return '<tr class="pfedit"><td colspan="'+COLP.length+'"><div class="card" style="margin:4px 0 8px"><h3>Exit '+esc(EQN[h.sym]||h.sym)+' <span class="note">· '+esc(p.pr.name)+' · holding '+qf(h.qty)+' @ '+cost(+h.price)+'</span></h3>'+
+     '<div class="pfadd" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))"><label>Why<select id="xR">'+Object.entries(EXR).map(([k,[,l]])=>'<option value="'+k+'"'+(k===reason?' selected':'')+'>'+(k==='manual'?'Sold (my own exit)':l.replace('🎯 ',''))+'</option>').join('')+'</select></label>'+
+     '<label>Quantity sold<input id="xQ" inputmode="decimal" value="'+esc(h.qty)+'"></label><label>Exit / sell price ₹<input id="xP" inputmode="decimal" value="'+esc(pre.px)+'"></label><label>Exit date<input id="xD" type="date" value="'+esc(pre.d)+'"></label>'+
+     '<button class="btn on" id="xOk" style="height:34px">Book exit</button><button class="btn" id="xNo" style="height:34px">Cancel</button></div><div id="xCalc" class="pfcalc"></div></div></td></tr>';};
  const holdings=()=>{const P=rows().map(posR),tot=P.reduce((a,p)=>a+(p.val||0),0);
    P.sort((a,b)=>{const va=sv(a,pk,tot),vb=sv(b,pk,tot);if(va==null&&vb==null)return 0;if(va==null)return 1;if(vb==null)return -1;return (va<vb?-1:va>vb?1:0)*pd;});
    if(!P.length)return '<div class="card"><p class="note">'+(sf!=='all'?'No stocks with this strategy here.':isAll()?'No stocks in any portfolio yet – add one above.':'No stocks in this portfolio yet – add one above.')+'</p></div>';
    return '<div class="card hscroll"><table class="td"><tr>'+COLP.map(([l,k])=>'<th class="'+(k&&!['name','strat','sig','act','rr'].includes(k)?'n ':'')+(k?'srt pfh':'')+'" data-k="'+k+'">'+l+(pk===k&&k?(pd>0?' ▲':' ▼'):'')+'</th>').join('')+'</tr>'+
      P.map(p=>{const h=p.h,x=p.x,s=h.sym,a7=sv(p,'act',tot),up=upcoming(s)[0],K=p.key;
        if(edit===K)return '<tr class="pfedit"><td><b>'+esc(EQN[s]||s)+'</b><div class="note">'+s+' · '+esc(p.pr.name)+'</div></td><td><input id="eStr" list="pfStrL" value="'+esc(h.strategy||'')+'" placeholder="strategy" maxlength="60"></td><td><input id="eQty" value="'+esc(h.qty??'')+'" inputmode="decimal"></td><td><input id="ePx" value="'+esc(h.price??'')+'" inputmode="decimal"></td><td colspan="2"><input id="eDt" type="date" value="'+esc(h.date||'')+'"></td><td><input id="eSl" value="'+esc(h.sl??'')+'" placeholder="stop loss" inputmode="decimal"></td><td><input id="eTg" value="'+esc(h.target??'')+'" placeholder="target" inputmode="decimal"></td><td colspan="4"><input id="eNote" value="'+esc(h.note||'')+'" placeholder="note" maxlength="300"></td><td colspan="6"><input id="eNews" value="'+esc(h.news||'')+'" placeholder="custom news search words (optional)" maxlength="200"></td><td colspan="2"><button class="btn on" id="eOk">Save</button> <button class="btn" id="eNo">Cancel</button></td></tr>';
-       return '<tr class="clk'+(open===K?' sel':'')+'" data-key="'+K+'"><td><b>'+esc(x?x.name:EQN[s]||s)+'</b> '+(x&&X.capB?X.capB(x):'')+serT(s)+'<div class="note">'+s+(x&&x.industry?' · '+esc(x.industry):'')+(h.note?' · '+esc(h.note):'')+(!x?' · <b>price after next refresh</b>':'')+(isAll()?' · <span class="capb">'+esc(p.pr.name)+'</span>':'')+'</div></td><td>'+(h.strategy?'<b>'+esc(h.strategy)+'</b><div>'+stratChk(h,x)+'</div>':'<span class="note">–</span>')+'</td>'+
+       return '<tr class="clk'+(open===K?' sel':'')+'" data-key="'+K+'"><td><b>'+esc(x?x.name:EQN[s]||s)+'</b> '+(x&&X.capB?X.capB(x):'')+serT(s)+'<div class="note">'+s+(x&&x.industry?' · '+esc(x.industry):'')+(h.note?' · '+esc(h.note):'')+(!x?' · <b>price after next refresh</b>':'')+(isAll()?' · <span class="capb">'+esc(p.pr.name)+'</span>':'')+'</div>'+(h.qty&&h.price?'<button class="btn pfXit pfXn" data-key="'+K+'" title="Sold it? Enter the exit / sell price (stop loss hit, target hit or your own sale)">Exit / Sell</button>':'')+'</td><td>'+(h.strategy?'<b>'+esc(h.strategy)+'</b><div>'+stratChk(h,x)+'</div>':'<span class="note">–</span>')+'</td>'+
          '<td class="n">'+(h.qty?qf(h.qty):'<span class="note">watch</span>')+'</td><td class="n">'+(h.price?cost(+h.price):'–')+'</td><td class="n">'+rs(p.inv)+'</td><td class="n">'+(p.ltp!=null?rs2(p.ltp):'–')+'</td><td class="n '+cls(x&&x.chg1d)+'">'+(x?pct(x.chg1d):'–')+(p.day!=null?'<div class="note">'+signed(p.day)+'</div>':'')+'</td>'+
          '<td class="n">'+rs(p.val)+'</td><td class="n '+cls(p.pl)+'">'+signed(p.pl)+'</td><td class="n '+cls(p.plp)+'">'+pct(p.plp)+'</td>'+rrCell(p)+eRiskCell(h)+'<td class="n">'+(tot&&p.val?pu(p.val/tot):'–')+'</td><td class="n '+cls(x&&x.r1w)+'">'+(x?pct(x.r1w):'–')+'</td><td class="n '+cls(x&&x.r1m)+'">'+(x?pct(x.r1m):'–')+'</td>'+
          (x&&X.rc?X.rc(x.rsi.d,x.zone.d)+X.rc(x.rsi.w,x.zone.w)+X.rc(x.rsi.m,x.zone.m):'<td class="n">–</td><td class="n">–</td><td class="n">–</td>')+'<td>'+(x&&X.SIG&&X.SIG[x.signal]?tag(X.SIG[x.signal][0],X.SIG[x.signal][1]):'<span class="note">–</span>')+'</td>'+
          '<td>'+(a7?'<b>'+a7+'</b> <span class="note">in 7 days</span>':'<span class="note">–</span>')+(up?'<div class="note">▸ '+dshort(up.d)+': '+esc(up.t.slice(0,40))+'</div>':'')+'</td>'+
-         '<td style="white-space:nowrap"><button class="btn pfE" data-key="'+K+'" title="Edit">✎</button> <button class="btn pfX" data-key="'+K+'" title="Remove from '+esc(p.pr.name)+'">✕</button></td></tr>'+
+         '<td style="white-space:nowrap">'+(h.qty&&h.price?'<button class="btn pfXit" data-key="'+K+'" title="Sold it? Enter the exit / sell price (stop loss hit, target hit or your own sale)">Exit</button> ':'')+'<button class="btn pfE" data-key="'+K+'" title="Edit">✎</button> <button class="btn pfX" data-key="'+K+'" title="Remove from '+esc(p.pr.name)+' (no exit recorded)">✕</button></td></tr>'+
+         (exitK===K?exitForm(p):'')+
          (open===K?'<tr class="dt"><td colspan="'+COLP.length+'" style="padding:0"><div class="card hub" id="pfHub" style="margin:6px 0 10px"></div></td></tr>':'');}).join('')+'</table></div>';};
+ const closedBox=()=>{const C=closedRows().sort((a,b)=>String(b.c.exitDate||'').localeCompare(String(a.c.exitDate||'')));if(!C.length)return '';
+   const tot=C.reduce((a,z)=>a+cPl(z.c),0),inv=C.reduce((a,z)=>a+(+z.c.qty||0)*(+z.c.price||0),0),win=C.filter(z=>cPl(z.c)>0).length,n=k=>C.filter(z=>z.c.reason===k).length;
+   return '<h2>Closed trades – booked P&L</h2><p class="note">'+C.length+' exit'+(C.length>1?'s':'')+' · booked <b class="'+cls(tot)+'">'+signed(tot)+'</b>'+(inv?' ('+pct(tot/inv)+' on the money put in)':'')+' · '+win+' won, '+(C.length-win)+' lost · '+n('sl')+' stop loss, '+n('target')+' target, '+n('manual')+' sold by you</p>'+
+     '<div class="card hscroll"><table class="td"><tr><th>Stock</th><th>Strategy</th><th class="n">Qty</th><th class="n">Buy</th><th class="n">Exit / sell</th><th>Why</th><th class="n">P&L</th><th class="n">P&L %</th><th class="n">R</th><th class="n">Held</th><th></th></tr>'+
+     C.map(({c,pr})=>{const pl=cPl(c),r=cR(c),hd=heldD(c),ex=EXR[c.reason]||EXR.manual;
+       return '<tr><td><b>'+esc(EQN[c.sym]||c.sym)+'</b><div class="note">'+c.sym+(c.note?' · '+esc(c.note):'')+(isAll()?' · <span class="capb">'+esc(pr.name)+'</span>':'')+'</div></td><td>'+(c.strategy?esc(c.strategy):'<span class="note">–</span>')+'</td>'+
+         '<td class="n">'+qf(c.qty)+'</td><td class="n">'+cost(+c.price)+(c.date?'<div class="note">'+dshort(c.date)+'</div>':'')+'</td><td class="n">'+rs2(+c.exitPrice)+'<div class="note">'+dshort(c.exitDate)+'</div></td><td>'+tag(ex[0],ex[1])+'</td>'+
+         '<td class="n '+cls(pl)+'">'+signed(pl)+'</td><td class="n '+cls(pl)+'">'+pct(cPlp(c))+'</td><td class="n '+cls(r)+'">'+(r==null?'–':(r>0?'+':'')+r.toFixed(1)+'R')+'</td><td class="n">'+(hd==null?'–':hd+' d')+'</td>'+
+         '<td style="white-space:nowrap"><button class="btn pfUx" data-p="'+pr.id+'" data-id="'+esc(c.id)+'" title="Undo this exit: the shares go back into the holding">↩ Undo</button> <button class="btn pfDx" data-p="'+pr.id+'" data-id="'+esc(c.id)+'" title="Delete this closed trade">✕</button></td></tr>';}).join('')+'</table></div>';};
  const summary=()=>{const P=rows().map(posR),inv=P.reduce((a,p)=>a+(p.inv||0),0),val=P.reduce((a,p)=>a+(p.val||0),0),day=P.reduce((a,p)=>a+(p.day||0),0),xs=P.filter(p=>p.x),c=f=>xs.filter(f).length;
    const up=[...new Set(rows().map(r=>r.h.sym))].flatMap(sy=>upcoming(sy).map(u=>({...u,s:sy}))).filter(u=>u.d<=new Date(Date.parse(today)+30*864e5).toISOString().slice(0,10)).sort((a,b)=>a.d.localeCompare(b.d));
    return '<div class="grid g4" style="margin-bottom:12px"><div class="card"><h3>Current value</h3><div class="big">'+rs(val)+'</div><div class="note">Invested '+rs(inv)+' · last close '+(T.items[0]?T.items.find(i=>i.grp==='stocks').date:'')+'</div></div>'+
-     '<div class="card"><h3>Total P&L</h3><div class="big '+cls(val-inv)+'">'+(inv?signed(val-inv):'–')+'</div><div class="note">'+(inv?pct(val/inv-1)+' on invested':'add quantity & price to track P&L')+'</div></div>'+
+     '<div class="card"><h3>Total P&L</h3><div class="big '+cls(val-inv)+'">'+(inv?signed(val-inv):'–')+'</div><div class="note">'+(inv?pct(val/inv-1)+' on invested':'add quantity & price to track P&L')+'</div>'+(()=>{const C=closedRows();if(!C.length)return '';const b=C.reduce((a,z)=>a+cPl(z.c),0);return '<div class="note">Booked from '+C.length+' exit'+(C.length>1?'s':'')+': <b class="'+cls(b)+'">'+signed(b)+'</b></div>';})()+'</div>'+
      '<div class="card"><h3>Today</h3><div class="big '+cls(day)+'">'+signed(day)+'</div><div class="note">'+(val?pct(day/(val-day))+' · NIFTY 50 '+pct((T.items.find(i=>i.sym==='^NSEI')||{}).chg1d):'')+'</div></div>'+
      '<div class="card"><h3>Your GFS strategy</h3><div class="big">'+c(p=>p.x.adv)+' <span class="note">Advanced GFS</span> · '+c(p=>p.x.gfs)+' <span class="note">GFS</span></div><div class="note">'+c(p=>p.x.signal==='rev')+' lost 60 (reversal) · '+c(p=>p.x.below>=2)+' bearish (&lt;40) · '+xs.length+' of '+P.length+' with data</div></div>'+
      (()=>{const R=P.map(rr).filter(Boolean),n=k=>R.filter(o=>o.st===k).length,risk=P.reduce((a,p)=>{const o=rr(p);return a+(o&&o.riskRs>0?o.riskRs:0);},0),rew=P.reduce((a,p)=>{const o=rr(p);return a+(o&&o.rewRs>0?o.rewRs:0);},0);
@@ -189,12 +221,12 @@
  // ---- render ----
  const render=()=>{const y=scrollY,P=D.P||{};
    if(locked()){sec.innerHTML=lockScreen();wireLock();return;}
-   sec.innerHTML='<h2 style="margin-top:0">Portfolio – virtual tracking</h2><p>“All” combines every portfolio; Portfolio 1–3 can be renamed (double-click the name), and extra portfolios sit under “Others”. Prices are the last close from each refresh; nothing is bought or sold anywhere.</p>'+bar()+addForm()+stratBar()+summary()+alerts()+holdings()+feedBox()+
+   sec.innerHTML='<h2 style="margin-top:0">Portfolio – virtual tracking</h2><p>“All” combines every portfolio; Portfolio 1–3 can be renamed (double-click the name), and extra portfolios sit under “Others”. Prices are the last close from each refresh; nothing is bought or sold anywhere.</p>'+bar()+addForm()+stratBar()+summary()+alerts()+holdings()+closedBox()+feedBox()+
      '<p class="note" style="margin-top:14px">Sources (all public): NSE RSS feeds for announcements, corporate actions, board meetings, results, insider trading and shareholding patterns · NSE daily bulk & block deal files · Yahoo Finance dividend / split history · Google News. NSE’s feeds only carry the latest filings, so the dashboard keeps its own archive'+(P.archiveFrom?' (since '+P.archiveFrom+')':'')+' – history builds up from the day it started; for older filings use “Open on NSE”. Filings & news last collected: '+(P.generated?P.generated.slice(0,16).replace('T',' ')+' UTC':'not yet')+'.</p>';
    paintSave();scrollTo(0,y);
    $('#pfHide').onclick=()=>{hideAmt=!hideAmt;try{localStorage.setItem('pfHide',hideAmt?'1':'0');}catch(e){}render();};
    $('#pfPinSet').onclick=setPin;if($('#pfPinDel'))$('#pfPinDel').onclick=delPin;if($('#pfLock'))$('#pfLock').onclick=lockNow;
-   const go=id=>{cur=id;open=null;edit=null;sf='all';try{localStorage.setItem('pfCur',cur);}catch(e){}render();};
+   const go=id=>{cur=id;open=null;edit=null;exitK=null;sf='all';try{localStorage.setItem('pfCur',cur);}catch(e){}render();};
    const ren=id=>{const p=S.profiles.find(z=>z.id===id);if(!p)return;const n=(prompt('Rename portfolio:',p.name)||'').trim().slice(0,60);if(!n)return;p.name=n;save();render();};
    sec.querySelectorAll('.pfp').forEach(b=>{b.onclick=()=>go(b.dataset.p);if(b.dataset.p!==ALL)b.ondblclick=()=>ren(b.dataset.p);});
    if($('#pfOther'))$('#pfOther').onchange=e=>{if(e.target.value)go(e.target.value);};
@@ -235,8 +267,27 @@
    // table
    sec.querySelectorAll('th.pfh').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(pk===k)pd=-pd;else{pk=k;pd=k==='name'?1:-1;}render();});
    sec.querySelectorAll('tr.clk[data-key]').forEach(r=>r.onclick=e=>{if(e.target.closest('button'))return;open=open===r.dataset.key?null:r.dataset.key;hubTab='all';render();});
-   sec.querySelectorAll('.pfE').forEach(b=>b.onclick=e=>{e.stopPropagation();edit=b.dataset.key;render();});
+   sec.querySelectorAll('.pfE').forEach(b=>b.onclick=e=>{e.stopPropagation();edit=b.dataset.key;exitK=null;render();});
    sec.querySelectorAll('.pfX').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=findKey(b.dataset.key);if(!r)return;const s=r.h.sym;if(!confirm('Remove '+(EQN[s]||s)+' from “'+r.pr.name+'”?'))return;r.pr.holdings=r.pr.holdings.filter(z=>z!==r.h);if(open===b.dataset.key)open=null;save();render();});
+   // exits
+   sec.querySelectorAll('.pfXit').forEach(b=>b.onclick=e=>{e.stopPropagation();exitK=b.dataset.key;exitR=b.dataset.r||null;edit=null;render();const f=$('#xP');if(f){f.scrollIntoView({block:'center'});f.focus();}});
+   if(exitK&&!findKey(exitK))exitK=null;
+   if(exitK){const r=findKey(exitK),p=posR(r),h=r.h,el=$('#xCalc'),num=id=>{const s=$(id).value.trim();return s&&+s>0?+s:null;};
+     const calc=()=>{const q=num('#xQ'),px=num('#xP');if(!q||!px){el.innerHTML='<span class="note">Enter the quantity sold and the exit / sell price.</span>';return;}
+       const pl=q*(px-h.price),r=h.sl&&h.price>h.sl?(px-h.price)/(h.price-h.sl):null,bits=['<span>Booked P&L <b class="'+cls(pl)+'">'+signed(pl)+'</b> <span class="note">('+pct(px/h.price-1)+')</span></span>'];
+       if(r!=null)bits.push('<span>'+(r>0?'+':'')+r.toFixed(1)+'R <span class="note">(risk at entry = buy − stop loss)</span></span>');
+       if(q<h.qty)bits.push('<span class="note">'+qf(+(h.qty-q).toFixed(6))+' stay open at '+cost(+h.price)+'</span>');
+       if(q>h.qty)bits.push('<span class="neg">More than the '+qf(h.qty)+' you hold</span>');
+       el.innerHTML='<div class="pfcl">'+bits.join('<i class="sepd">·</i>')+'</div>';};
+     $('#xR').onchange=()=>{exitR=$('#xR').value;const pre=exitPre(p,exitR);$('#xP').value=pre.px;$('#xD').value=pre.d;calc();};
+     ['#xQ','#xP'].forEach(id=>$(id).addEventListener('input',calc));calc();
+     $('#xNo').onclick=()=>{exitK=null;exitR=null;render();};
+     $('#xOk').onclick=()=>{const q=num('#xQ'),px=num('#xP'),d=$('#xD').value;
+       if(!q||!px){alert('Quantity sold and exit price must be positive numbers.');return;}if(q>h.qty){alert('You hold '+h.qty+' – you cannot sell more than that.');return;}if(!d){alert('Enter the exit date.');return;}
+       bookExit(r,q,px,d,$('#xR').value);if(open===exitK&&!findKey(exitK))open=null;exitK=null;exitR=null;save();render();};}
+   const cfind=b=>{const pr=S.profiles.find(p=>p.id===b.dataset.p);return pr?{pr,c:(pr.closed||[]).find(z=>z.id===b.dataset.id)}:{};};
+   sec.querySelectorAll('.pfUx').forEach(b=>b.onclick=()=>{const {pr,c}=cfind(b);if(!c)return;if(!confirm('Undo the exit of '+(EQN[c.sym]||c.sym)+'? The '+c.qty+' shares go back into “'+pr.name+'”.'))return;undoExit(pr,c.id);save();render();});
+   sec.querySelectorAll('.pfDx').forEach(b=>b.onclick=()=>{const {pr,c}=cfind(b);if(!c)return;if(!confirm('Delete this closed trade of '+(EQN[c.sym]||c.sym)+'? Its booked P&L is removed too.'))return;pr.closed=pr.closed.filter(z=>z!==c);save();render();});
    if(edit&&findKey(edit)){const h=findKey(edit).h;$('#eOk').onclick=()=>{const q=$('#eQty').value.trim(),c=$('#ePx').value.trim(),sl=$('#eSl').value.trim(),tg=$('#eTg').value.trim();if([q,c,sl,tg].some(v=>v&&!(+v>0))){alert('Quantity, price, stop loss and target must be positive numbers (or blank).');return;}if(sl&&tg&&+sl>=+tg){alert('Stop loss must be below the target.');return;}
        h.sl=sl?+sl:null;h.target=tg?+tg:null;const sn=$('#eStr').value.trim().slice(0,60);if(sn)h.strategy=sn;else delete h.strategy;
        h.qty=q?+q:null;h.price=c?+c:null;h.date=$('#eDt').value||null;h.note=$('#eNote').value.trim().slice(0,300);const nw=$('#eNews').value.trim().slice(0,200);if(nw)h.news=nw;else delete h.news;edit=null;save();render();};$('#eNo').onclick=()=>{edit=null;render();};}

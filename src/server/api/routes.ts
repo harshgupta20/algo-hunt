@@ -12,6 +12,7 @@ import { v2Controller } from './controllers/v2Controller';
 import { equityController } from './controllers/equityController';
 import { aiController } from './controllers/aiController';
 import { journalController } from './controllers/journalController';
+import { copilotController } from './controllers/copilotController';
 
 export function createRouter(ctx: AppContext): Router {
   const r = new Router();
@@ -163,6 +164,18 @@ export function createRouter(ctx: AppContext): Router {
   r.get('/v2/channels/telegram/bot', v2.telegramBot);
   r.get('/v2/database', v2.database);
   r.put('/v2/database/history', v2.setHistory);
+
+  // Co-pilot — a virtual-money F&O account that trades the managed strategies' alerts inside the risk rules
+  const cp = copilotController(ctx);
+  r.get('/copilot', cp.state);
+  r.put('/copilot/settings', cp.saveSettings);
+  r.post('/copilot/start-over', cp.startOver);
+  r.post('/copilot/trades/:id/close', cp.close);
+  r.post('/copilot/straddle', cp.startStraddle);
+  r.get('/copilot/straddle/latest', cp.latestStraddle);
+  r.get('/copilot/straddle/:id', cp.straddleJob);
+  r.post('/copilot/straddle/:id/cancel', cp.cancelStraddle);
+  r.get('/copilot/straddle/:id/chart/:n', cp.straddleChart);
 
   const prefs = preferencesController(ctx);
   r.get('/preferences', prefs.get);

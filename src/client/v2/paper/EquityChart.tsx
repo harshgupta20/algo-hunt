@@ -31,8 +31,11 @@ export const compact = (n: number) => {
   return `${n < 0 ? '−' : ''}₹${s}`;
 };
 
-export function EquityChart({ points, height = DEFAULT_H }: { points: Array<{ at: string; pnl: number }>; height?: number }) {
+export function EquityChart({ points, height = DEFAULT_H, hidden = false }: { points: Array<{ at: string; pnl: number }>; height?: number; /** Hide figures: ₹ amounts as ₹**** (the line keeps its shape). */ hidden?: boolean }) {
   const H = height;
+  const stars = (n: number) => `${n < 0 ? '−' : ''}₹****`;
+  const short = (n: number) => (hidden ? stars(n) : compact(n));
+  const money = (n: number) => (hidden ? stars(n) : signedInr(n));
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const [hover, setHover] = useState<number | null>(null);
@@ -71,7 +74,7 @@ export function EquityChart({ points, height = DEFAULT_H }: { points: Array<{ at
     <div ref={box} className="relative w-full select-none">
       <svg
         role="img"
-        aria-label={`Cumulative net P&L over ${points.length} closed trades, now ${signedInr(last.pnl)}`}
+        aria-label={`Cumulative net P&L over ${points.length} closed trades, now ${money(last.pnl)}`}
         width={width}
         height={H}
         viewBox={`0 0 ${width} ${H}`}
@@ -83,7 +86,7 @@ export function EquityChart({ points, height = DEFAULT_H }: { points: Array<{ at
           <g key={t}>
             <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke="rgb(var(--ink-700))" strokeWidth={t === 0 ? 1.5 : 1} />
             <text x={PAD.left - 8} y={y(t)} dy="0.32em" textAnchor="end" className="fill-slate-500 text-[10px] tabular-nums">
-              {compact(t)}
+              {short(t)}
             </text>
           </g>
         ))}
@@ -91,7 +94,7 @@ export function EquityChart({ points, height = DEFAULT_H }: { points: Array<{ at
         <path d={line} fill="none" stroke="rgb(var(--accent))" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
         <circle cx={x(series.length - 1)} cy={y(last.pnl)} r={4} fill="rgb(var(--accent))" stroke="rgb(var(--ink-900))" strokeWidth={2} />
         <text x={x(series.length - 1) + 8} y={y(last.pnl)} dy="0.32em" className="fill-fg text-[11px] font-semibold tabular-nums">
-          {compact(last.pnl)}
+          {short(last.pnl)}
         </text>
         <text x={PAD.left} y={H - 6} className="fill-slate-500 text-[10px]">
           {points[0] ? istStampIso(points[0].at) : ''}
@@ -116,10 +119,10 @@ export function EquityChart({ points, height = DEFAULT_H }: { points: Array<{ at
                 Trade {h.trade} · {istStampIso(h.at)}
               </p>
               <p className="mt-0.5 text-slate-300">
-                This trade <span className="font-semibold tabular-nums text-fg">{signedInr(h.pnl - series[hover - 1]!.pnl)}</span>
+                This trade <span className="font-semibold tabular-nums text-fg">{money(h.pnl - series[hover - 1]!.pnl)}</span>
               </p>
               <p className="text-slate-300">
-                Total <span className="font-semibold tabular-nums text-fg">{signedInr(h.pnl)}</span>
+                Total <span className="font-semibold tabular-nums text-fg">{money(h.pnl)}</span>
               </p>
             </>
           )}

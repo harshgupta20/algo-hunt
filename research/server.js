@@ -10,7 +10,9 @@ const fromPage = q => q.headers['x-dashboard'] === '1' && (!q.headers.origin || 
 const SYM = /^[A-Z0-9&-]{1,20}$/, str = (v, n) => v == null || (typeof v === 'string' && v.length <= n), num = v => v == null || v === '' || (typeof v === 'number' && isFinite(v) && v >= 0);
 const validLock = l => l == null || (typeof l === 'object' && /^[0-9a-f]{16,64}$/.test(l.salt) && /^[0-9a-f]{64}$/.test(l.hash) && Number.isInteger(l.it) && l.it >= 1e4 && l.it <= 2e6 && num(l.set));
 const validPf = o => o && typeof o === 'object' && validLock(o.lock) && num(o.pinReset) && Array.isArray(o.profiles) && o.profiles.length >= 1 && o.profiles.length <= 50 && o.profiles.every(p => p && str(p.id, 40) && typeof p.name === 'string' && p.name.length <= 60 && Array.isArray(p.holdings) && p.holdings.length <= 500 &&
-  p.holdings.every(h => h && SYM.test(h.sym) && num(h.qty) && num(h.price) && num(h.sl) && num(h.target) && str(h.date, 10) && str(h.note, 300) && str(h.strategy, 60) && str(h.news, 200)));
+  p.holdings.every(h => h && SYM.test(h.sym) && num(h.qty) && num(h.price) && num(h.sl) && num(h.target) && str(h.date, 10) && str(h.note, 300) && str(h.strategy, 60) && str(h.news, 200)) &&
+  (p.closed == null || (Array.isArray(p.closed) && p.closed.length <= 5000 && p.closed.every(c => c && str(c.id, 40) && SYM.test(c.sym) && num(c.qty) && num(c.price) && num(c.exitPrice) && num(c.sl) && num(c.target) &&
+    str(c.date, 10) && str(c.exitDate, 10) && (c.reason == null || ['sl', 'target', 'manual'].includes(c.reason)) && str(c.note, 300) && str(c.strategy, 60)))));
 let st = { running: false, step: '', error: null, started: 0, log: '' };
 function run() {
   st = { running: true, step: '', error: null, started: Date.now(), log: '' }; let i = 0;

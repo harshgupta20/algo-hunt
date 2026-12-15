@@ -11,6 +11,7 @@ import path from 'node:path';
 import type { RsFeed, RsStocks } from '@/shared/research';
 
 export const RESEARCH_DIR = path.join(process.cwd(), 'research');
+const PORTFOLIOS = path.join(RESEARCH_DIR, 'portfolios.json');
 
 /** The refresh pipeline, in order: [shown step name, script, arguments]. Same as research/server.js. */
 const STEPS: [string, string, string[]?][] = [
@@ -137,3 +138,35 @@ export function writeJournalSymbols(symbols: unknown): boolean {
   return true;
 }
 
+export function readPortfolios(): string {
+  return fs.existsSync(PORTFOLIOS) ? fs.readFileSync(PORTFOLIOS, 'utf8') : '{}';
+}
+
+export function writePortfolios(o: unknown): void {
+  if (fs.existsSync(PORTFOLIOS)) fs.copyFileSync(PORTFOLIOS, `${PORTFOLIOS}.bak`);
+  fs.writeFileSync(PORTFOLIOS, JSON.stringify(o, null, 1));
+}
+
+// ---- portfolio validation (same rules as research/server.js) ----
+const SYM = /^[A-Z0-9&-]{1,20}$/;
+const str = (v: unknown, n: number) => v == null || (typeof v === 'string' && v.length <= n);
+const num = (v: unknown) => v == null || v === '' || (typeof v === 'number' && Number.isFinite(v) && v >= 0);
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object';
+const validLock = (l: unknown) =>
+  l == null ||
+  (isObj(l) && typeof l.salt === 'string' && /^[0-9a-f]{16,64}$/.test(l.salt) && typeof l.hash === 'string' && /^[0-9a-f]{64}$/.test(l.hash) &&
+    Number.isInteger(l.it) && (l.it as number) >= 1e4 && (l.it as number) <= 2e6 && num(l.set));
+const validHolding = (h: unknown) =>
+  isObj(h) && typeof h.sym === 'string' && SYM.test(h.sym) && num(h.qty) && num(h.price) && num(h.sl) && num(h.target) &&
+  str(h.date, 10) && str(h.note, 300) && str(h.strategy, 60) && str(h.news, 200);
+/** A closed trade: a holding (or part of one) sold — stop loss hit, target hit or your own sale. */
+const validClosed = (c: unknown) =>
+  isObj(c) && str(c.id, 40) && typeof c.sym === 'string' && SYM.test(c.sym) && num(c.qty) && num(c.price) && num(c.exitPrice) &&
+  num(c.sl) && num(c.target) && str(c.date, 10) && str(c.exitDate, 10) && (c.reason == null || ['sl', 'target', 'manual'].includes(c.reason as string)) &&
+  str(c.note, 300) && str(c.strategy, 60);
+export const validPortfolios = (o: unknown): boolean =>
+  isObj(o) && validLock(o.lock) && num(o.pinReset) && Array.isArray(o.profiles) && o.profiles.length >= 1 && o.profiles.length <= 50 &&
+  o.profiles.every((p) => isObj(p) && str(p.id, 40) && typeof p.name === 'string' && p.name.length <= 60 &&
+    Array.isArray(p.holdings) && p.holdings.length <= 500 && p.holdings.every(validHolding) &&
+    (p.closed == null || (Array.isArray(p.closed) && p.closed.length <= 5000 && p.closed.every(validClosed))));
