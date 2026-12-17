@@ -154,7 +154,10 @@ export class CopilotService {
     const pick = (rows: Array<{ time: number; open: number; high: number; low: number; close: number }>): StraddlePoint[] =>
       rows.filter((c) => c.time >= lo && c.time < hi).sort((a, b) => a.time - b.time).map((c) => ({ t: c.time, o: c.open, h: c.high, l: c.low, c: c.close }));
     const [s, c, p] = await Promise.all([spot, ce, pe].map((i) => e.history.candles(i, '1m', cycle.day, cycle.day)));
-    return { cycle, stopLoss: r.params.stopLoss, target: r.params.target, spot: pick(s!), ce: pick(c!), pe: pick(p!) };
+    const stopLossUnit = r.params.stopLossUnit ?? 'POINTS';
+    const targetUnit = r.params.targetUnit ?? 'POINTS';
+    const trail = r.params.onLegStop === 'TRAIL_OTHER' ? { amount: r.params.trail, unit: r.params.trailUnit ?? 'POINTS' } : null;
+    return { cycle, stopLoss: r.params.stopLoss, stopLossUnit, target: r.params.target, targetUnit, trail, spot: pick(s!), ce: pick(c!), pe: pick(p!) };
   }
 
   cancelStraddle(id: string): StraddleJob {

@@ -1,7 +1,7 @@
 /** The Co-pilot's short-straddle backtest: stops close both legs, re-entry at the new ATM, target, square-off, grid. */
 import { describe, expect, it } from 'vitest';
 import type { V2Instrument, V2Product } from '../../src/shared/v2';
-import { straddleCombos, straddleParamsSchema, type StraddleParams } from '../../src/shared/v2/straddle';
+import { straddleCombos, straddleParamsSchema, straddleStopPrice, straddleTargetPoints, straddleTrailStop, type StraddleParams } from '../../src/shared/v2/straddle';
 import { MarketCalendar } from '../../src/server/v2/calendar/MarketCalendar';
 import type { ContractList, OptionsHistory } from '../../src/server/v2/data/OptionsHistory';
 import type { RawCandle } from '../../src/server/v2/engine/candles';
@@ -87,6 +87,78 @@ describe('straddle backtest', () => {
     const again = await runStraddleBacktest(deps(fakeHistory(series, contracts)), params({ target: 30, afterTarget: 'REENTER' }));
     // Re-sold at 80 / 85, which never moves again → squared off at 14:45 for 0.
     expect(again.main.cycles.map((c) => c.reason)).toEqual(['TARGET', 'TIME']);
+  });
+
+  it('stop loss in % of each leg’s own sold premium', async () => {
+    const series = new Map<string, (h: string) => { close: number; high?: number } | null>([
+      ['NIFTY 50', () => ({ close: 25900 })],
+      // CE sold at 100 → 30% stop at 130; a rise to 125 doesn't reach it. PE sold at 60 → 30% stop at 78, reached at 10:00.
+      [sym(25900, 'CE'), (h) => ({ close: h < '10:00' ? 100 : 125 })],
+      [sym(25900, 'PE'), (h) => (h === '10:00' ? { close: 70, high: 79 } : { close: h < '10:00' ? 60 : 70 })],
+    ]);
+    const r = await runStraddleBacktest(deps(fakeHistory(series, contracts)), params({ stopLoss: 30, stopLossUnit: 'PCT', maxEntriesPerDay: 1 }));
+    expect(r.main.cycles).toHaveLength(1);
+    expect(r.main.cycles[0]).toMatchObject({ ceIn: 100, peIn: 60, ceOut: 125, peOut: 78, reason: 'SL_PE', points: -43 });
+    // The same 30 in points: neither leg rises 30 points → no stop, squared off.
+    const inPoints = await runStraddleBacktest(deps(fakeHistory(series, contracts)), params({ stopLoss: 30, maxEntriesPerDay: 1 }));
+    expect(inPoints.main.cycles[0]!.reason).toBe('TIME');
+  });
+
+  it('target in % of the premium collected', async () => {
+    const series = new Map<string, (h: string) => { close: number } | null>([
+      ['NIFTY 50', () => ({ close: 25900 })],
+      // Collected 200; at 11:00 the pair is worth 165 (35 points = 17.5%), at 12:00 155 (45 points = 22.5%).
+      [sym(25900, 'CE'), (h) => ({ close: h < '11:00' ? 100 : h < '12:00' ? 80 : 75 })],
+      [sym(25900, 'PE'), (h) => ({ close: h < '11:00' ? 100 : h < '12:00' ? 85 : 80 })],
+    ]);
+    const r = await runStraddleBacktest(deps(fakeHistory(series, contracts)), params({ target: 20, targetUnit: 'PCT', afterTarget: 'STOP' }));
+    expect(r.main.cycles).toHaveLength(1);
+    expect(r.main.cycles[0]).toMatchObject({ reason: 'TARGET', points: 45 });
+    expect(hm(r.main.cycles[0]!.exitAt)).toBe('12:01');
+  });
+
+  it('trail the other leg: only the stopped leg is bought back, the other follows its low by points', async () => {
+    const series = new Map<string, (h: string) => { close: number; high?: number; open?: number } | null>([
+      ['NIFTY 50', () => ({ close: 25900 })],
+      // CE sold 100, stopped at 130 at 10:00. PE: 70 at 10:00 → low 40 at 11:00 → back up to 58 at 12:00.
+      [sym(25900, 'CE'), (h) => (h === '10:00' ? { close: 125, high: 131 } : { close: h < '10:00' ? 100 : 125 })],
+      [sym(25900, 'PE'), (h) => (h < '10:00' ? { close: 100 } : h < '11:00' ? { close: 70 } : h < '12:00' ? { close: 40 } : { close: 58, high: 58, open: 40 })],
+    ]);
+    const r = await runStraddleBacktest(deps(fakeHistory(series, contracts)), params({ onLegStop: 'TRAIL_OTHER', trail: 15, maxEntriesPerDay: 1 }));
+    expect(r.main.cycles).toHaveLength(1);
+    const c = r.main.cycles[0]!;
+    // Trail starts at 70 + 15 = 85, follows the low 40 → stop 55, hit at 12:00 (high 58) and filled at 55.
+    expect(c).toMatchObject({ reason: 'TRAIL', trailed: 'PE', ceOut: 130, peOut: 55, points: -30 + 45 });
+    expect(hm(c.stopAt!)).toBe('10:01');
+    expect(hm(c.exitAt)).toBe('12:01');
+    expect(r.main.summary).toMatchObject({ stops: 1, trails: 1 });
+    // Without trailing, the same day closes both legs at the CE stop.
+    const both = await runStraddleBacktest(deps(fakeHistory(series, contracts)), params({ maxEntriesPerDay: 1 }));
+    expect(both.main.cycles[0]).toMatchObject({ reason: 'SL_CE', peOut: 70, points: -30 + 30 });
+  });
+
+  it('trail in % of the low; the trailing stop never sits above the leg’s own stop loss', async () => {
+    const series = new Map<string, (h: string) => { close: number; high?: number } | null>([
+      ['NIFTY 50', () => ({ close: 25900 })],
+      [sym(25900, 'CE'), (h) => (h === '10:00' ? { close: 125, high: 131 } : { close: h < '10:00' ? 100 : 125 })],
+      // PE at 80 when the CE is stopped, falls to 40, then rises to 50 (25% above 40 = 50).
+      [sym(25900, 'PE'), (h) => (h < '10:00' ? { close: 100 } : h < '11:00' ? { close: 80 } : h < '12:00' ? { close: 40 } : { close: 50 })],
+    ]);
+    const r = await runStraddleBacktest(deps(fakeHistory(series, contracts)), params({ onLegStop: 'TRAIL_OTHER', trail: 25, trailUnit: 'PCT', maxEntriesPerDay: 1 }));
+    expect(r.main.cycles[0]).toMatchObject({ reason: 'TRAIL', trailed: 'PE', peOut: 50 });
+    expect(hm(r.main.cycles[0]!.exitAt)).toBe('12:01');
+    expect(straddleTrailStop(40, 130, 25, 'PCT')).toBe(50);
+    expect(straddleTrailStop(120, 130, 25)).toBe(130); // capped at the leg's stop loss
+  });
+
+  it('a % target must be under 100', () => {
+    const base = { productId: 'x', from: DAY, to: DAY, stopLoss: 30, targetUnit: 'PCT' };
+    expect(straddleParamsSchema.safeParse({ ...base, target: 100, gridTargets: [] }).success).toBe(false);
+    expect(straddleParamsSchema.safeParse({ ...base, target: 50, gridTargets: [40, 120] }).success).toBe(false);
+    expect(straddleParamsSchema.safeParse({ ...base, target: 50, gridTargets: [40, null] }).success).toBe(true);
+    expect(straddleStopPrice(60, 30, 'PCT')).toBe(78);
+    expect(straddleStopPrice(60, 30)).toBe(90);
+    expect(straddleTargetPoints(190, 30, 'PCT')).toBe(57);
   });
 
   it('a candle opening past the stop fills at its open; slippage on every fill; max entries per day', async () => {

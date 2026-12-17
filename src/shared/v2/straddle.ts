@@ -1,10 +1,14 @@
 /**
  * The Co-pilot's short-straddle backtest — sell the ATM call and put together, and:
  *
- *   stop loss   per leg, in premium points: a leg whose price rises `stopLoss` above where it was sold is bought
- *               back at that price (or the candle's open if it opened past it), and the other leg is bought back
- *               in the same minute
- *   target      the pair's combined profit in points ((CE sold − CE now) + (PE sold − PE now)) at a minute's close
+ *   stop loss   per leg, in premium points or in % of that leg's sold premium: a leg whose price rises that much
+ *               above where it was sold is bought back at that price (or the candle's open if it opened past it),
+ *               and the other leg is bought back in the same minute
+ *   or trail    (onLegStop = TRAIL_OTHER) the other leg stays open with a trailing stop: it starts from that leg's
+ *               price when the first leg was stopped and follows its lowest price since, `trail` above it (points,
+ *               or % of that lowest price), never above the leg's own stop loss and never moving back up
+ *   target     the pair's combined profit ((CE sold − CE now) + (PE sold − PE now)) at a minute's close, in points
+ *               or in % of the premium collected (CE sold + PE sold)
  *   re-entry    after a stop (and, if chosen, after a target) a new ATM pair is sold in the same minute
  *   time        no new pair after `lastEntryTime`; everything bought back at `squareOffTime`
  *
@@ -15,6 +19,10 @@ import { z } from 'zod';
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');
 
+/** How a stop loss or target is given: premium points, or a percent (of the leg's sold premium / of the premium collected). */
+export const straddleUnit = z.enum(['POINTS', 'PCT']);
+export type StraddleUnit = z.infer<typeof straddleUnit>;
+
 export const straddleParamsSchema = z
   .object({
     productId: z.string().min(1),
@@ -23,10 +31,17 @@ export const straddleParamsSchema = z
     entryTime: hhmm.default('09:20'),
     lastEntryTime: hhmm.default('14:30'),
     squareOffTime: hhmm.default('14:45'),
-    /** Points per leg. */
+    /** Per leg: points, or % of that leg's sold premium (see stopLossUnit). */
     stopLoss: z.number().positive().max(2000),
-    /** Combined points of the pair; null = no target (stop or time only). */
+    stopLossUnit: straddleUnit.default('POINTS'),
+    /** The pair together: points, or % of the premium collected (see targetUnit); null = no target (stop or time only). */
     target: z.number().positive().max(5000).nullable(),
+    targetUnit: straddleUnit.default('POINTS'),
+    /** When one leg's stop loss is hit: buy the other back too, or keep it open with a trailing stop. */
+    onLegStop: z.enum(['CLOSE_BOTH', 'TRAIL_OTHER']).default('CLOSE_BOTH'),
+    /** The trailing stop's distance above the kept leg's lowest price: points, or % of that price (see trailUnit). */
+    trail: z.number().positive().max(2000).default(20),
+    trailUnit: straddleUnit.default('POINTS'),
     afterStop: z.enum(['REENTER', 'STOP']).default('REENTER'),
     afterTarget: z.enum(['REENTER', 'STOP']).default('REENTER'),
     /** Pairs sold per day at most; 0 = no limit. */
@@ -42,18 +57,24 @@ export const straddleParamsSchema = z
     gridStops: z.array(z.number().positive().max(2000)).max(10).default([20, 30, 40, 50, 60, 80]),
     gridTargets: z.array(z.number().positive().max(5000).nullable()).max(10).default([30, 40, 60, 80, 100, null]),
   })
+  .refine((p) => p.targetUnit === 'POINTS' || [p.target, ...p.gridTargets].every((t) => t === null || t < 100), {
+    message: 'A target in % of the premium collected must be under 100%',
+    path: ['target'],
+  })
   .refine((p) => p.from <= p.to, { message: '“From” must be on or before “to”', path: ['from'] })
   .refine((p) => p.entryTime <= p.lastEntryTime && p.lastEntryTime < p.squareOffTime, { message: 'Times must be entry ≤ last entry < square off', path: ['lastEntryTime'] });
 
 export type StraddleParams = z.output<typeof straddleParamsSchema>;
 export type StraddleParamsInput = z.input<typeof straddleParamsSchema>;
 
-export type StraddleExit = 'SL_CE' | 'SL_PE' | 'SL_BOTH' | 'TARGET' | 'TIME';
+/** How a pair ended: by its last leg. TRAIL = one leg was stopped, the other ended at its trailing stop. */
+export type StraddleExit = 'SL_CE' | 'SL_PE' | 'SL_BOTH' | 'TRAIL' | 'TARGET' | 'TIME';
 
 export const STRADDLE_EXIT_TEXT: Record<StraddleExit, string> = {
   SL_CE: 'CE stop loss',
   SL_PE: 'PE stop loss',
   SL_BOTH: 'Both stop losses',
+  TRAIL: 'Trailing stop',
   TARGET: 'Target',
   TIME: 'Square-off time',
 };
@@ -77,6 +98,9 @@ export interface StraddleCycle {
   ceOut: number;
   peOut: number;
   reason: StraddleExit;
+  /** With a trailing stop: the leg kept open after the other was stopped, and when that stop came (else absent). */
+  trailed?: 'CE' | 'PE' | null;
+  stopAt?: number | null;
   points: number;
   quantity: number;
   grossRs: number;
@@ -101,7 +125,10 @@ export interface StraddleSummary {
   wins: number;
   losses: number;
   winRatePct: number;
+  /** Pairs where a leg's stop loss was hit (also those whose other leg was then trailed). */
   stops: number;
+  /** Pairs whose kept leg ended at its trailing stop. */
+  trails?: number;
   targets: number;
   timeExits: number;
   points: number;
@@ -149,7 +176,11 @@ export interface StraddlePoint {
 export interface StraddleChart {
   cycle: StraddleCycle;
   stopLoss: number;
+  stopLossUnit: StraddleUnit;
   target: number | null;
+  targetUnit: StraddleUnit;
+  /** The kept leg's trailing stop, when the run used one (absent on runs saved before it existed). */
+  trail?: { amount: number; unit: StraddleUnit } | null;
   spot: StraddlePoint[];
   ce: StraddlePoint[];
   pe: StraddlePoint[];
@@ -169,6 +200,9 @@ export interface StraddleJob {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** A leg's stop loss was hit (both closed, or one closed and the other trailed). */
+const hadStop = (c: StraddleCycle) => c.reason.startsWith('SL') || !!c.trailed;
+
 /** Day rows of a list of cycles (each day that was tested appears, even without a pair). */
 export function straddleDays(tested: string[], cycles: StraddleCycle[], expiryDays: Set<string>): StraddleDay[] {
   const by = new Map<string, StraddleCycle[]>();
@@ -180,7 +214,7 @@ export function straddleDays(tested: string[], cycles: StraddleCycle[], expiryDa
       weekday: new Date(`${day}T00:00:00Z`).getUTCDay(),
       expiryDay: expiryDays.has(day),
       cycles: list.length,
-      stops: list.filter((c) => c.reason.startsWith('SL')).length,
+      stops: list.filter(hadStop).length,
       points: round2(list.reduce((s, c) => s + c.points, 0)),
       netRs: round2(list.reduce((s, c) => s + c.netRs, 0)),
     };
@@ -205,7 +239,8 @@ export function straddleSummary(days: StraddleDay[], cycles: StraddleCycle[]): S
     wins,
     losses: cycles.length - wins,
     winRatePct: cycles.length ? round2((wins / cycles.length) * 100) : 0,
-    stops: cycles.filter((c) => c.reason.startsWith('SL')).length,
+    stops: cycles.filter(hadStop).length,
+    trails: cycles.filter((c) => c.reason === 'TRAIL').length,
     targets: cycles.filter((c) => c.reason === 'TARGET').length,
     timeExits: cycles.filter((c) => c.reason === 'TIME').length,
     points: round2(cycles.reduce((s, c) => s + c.points, 0)),
@@ -227,4 +262,28 @@ export function straddleCombos(p: Pick<StraddleParams, 'stopLoss' | 'target' | '
   const out = [{ stopLoss: p.stopLoss, target: p.target }];
   for (const s of p.gridStops) for (const t of p.gridTargets) if (!out.some((o) => o.stopLoss === s && o.target === t)) out.push({ stopLoss: s, target: t });
   return out;
+}
+
+/** The price at which a leg sold at `sold` is stopped out (no unit = points, as in runs saved before % existed). */
+export function straddleStopPrice(sold: number, stopLoss: number, unit: StraddleUnit = 'POINTS'): number {
+  return round2(unit === 'PCT' ? sold * (1 + stopLoss / 100) : sold + stopLoss);
+}
+
+/** The target as combined points, for a pair that collected `collected` (CE sold + PE sold). */
+export function straddleTargetPoints(collected: number, target: number, unit: StraddleUnit = 'POINTS'): number {
+  return round2(unit === 'PCT' ? (collected * target) / 100 : target);
+}
+
+/** "30 pts" / "30%": a stop loss or target with its unit. */
+export function straddleValueText(n: number | null, unit: StraddleUnit = 'POINTS'): string {
+  if (n === null) return 'none';
+  return unit === 'PCT' ? `${n}%` : `${n} pts`;
+}
+
+/**
+ * The kept leg's trailing stop: `trail` above the lowest price since the other leg was stopped (points, or % of that
+ * price), never above the leg's own stop loss. Callers keep it from moving back up.
+ */
+export function straddleTrailStop(lowest: number, stopLossPrice: number, trail: number, unit: StraddleUnit = 'POINTS'): number {
+  return round2(Math.min(stopLossPrice, unit === 'PCT' ? lowest * (1 + trail / 100) : lowest + trail));
 }

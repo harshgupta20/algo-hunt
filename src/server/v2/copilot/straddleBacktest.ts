@@ -3,17 +3,20 @@
  *
  *   enter     at a minute's close: the listed strike nearest the index close that has both a CE and a PE on the
  *             day's expiry; each leg sold at its own close of that minute (or its last trade before it that day)
- *   stop      a leg's candle high reaching sold + stop → bought back at that price (the open if it opened past it);
+ *   stop      a leg's candle high reaching sold + stop (points, or sold × (1 + stop%)) → bought back at that price (the open if it opened past it);
  *             the other leg at its close of that minute. Checked from the minute after entry. A stop and a target
  *             in the same minute count as the stop (the cautious reading).
- *   target    the pair's combined profit at a minute's close
+ *   trail     (onLegStop = TRAIL_OTHER) one leg stopped: it alone is bought back; the other's trailing stop starts at
+ *             its close that minute + trail and is checked from the next minute (candle high), then lowered from
+ *             each candle's low. Both stopped in the same minute: both bought back, as without trailing.
+ *   target    the pair's combined profit at a minute's close (points, or that % of the premium collected)
  *   time      bought back at the close of the minute ending at the square-off time (or the day's last candle)
  *
  * Candles come from the OptionsHistory (Kite index + Upstox contracts in the app); each contract's day is asked once
  * per run and kept, so the grid's other stop / target pairs read from memory.
  */
 import type { V2Instrument, V2Product } from '@/shared/v2';
-import { straddleCombos, straddleDays, straddleSummary, type StraddleCycle, type StraddleExit, type StraddleParams, type StraddleResult, type StraddleGridRow } from '@/shared/v2/straddle';
+import { straddleCombos, straddleDays, straddleStopPrice, straddleSummary, straddleTargetPoints, straddleTrailStop, straddleValueText, type StraddleCycle, type StraddleExit, type StraddleParams, type StraddleResult, type StraddleGridRow } from '@/shared/v2/straddle';
 import { dateStartMs, lastCompleteDay, type MarketCalendar } from '../calendar/MarketCalendar';
 import type { RawCandle } from '../engine/candles';
 import type { HistoryStats, OptionsHistory } from '../data/OptionsHistory';
@@ -145,17 +148,24 @@ export async function runStraddleBacktest(deps: StraddleDeps, p: StraddleParams)
     const cycles: StraddleCycle[] = [];
     let entries = 0;
     let stopped = false;
-    let pos: null | { ce: V2Instrument; pe: V2Instrument; ceB: Bars; peB: Bars; strike: number; ceIn: number; peIn: number; ceLast: number; peLast: number; spotIn: number; entryAt: number } = null;
+    /** After one leg's stop with TRAIL_OTHER: the leg kept open, the stopped leg's exit price, and the trailing stop. */
+    type Kept = { leg: 'CE' | 'PE'; out: number; stopAt: number; lowest: number; stop: number };
+    let pos: null | { ce: V2Instrument; pe: V2Instrument; ceB: Bars; peB: Bars; strike: number; ceIn: number; peIn: number; ceLast: number; peLast: number; spotIn: number; entryAt: number; kept: Kept | null } = null;
 
-    const close = (exitAt: number, spotOut: number, ceOut: number, peOut: number, reason: StraddleExit) => {
+    /** Each leg's buy-back price now (before slippage): the stopped leg stays at its stop. */
+    const outsNow = (c: NonNullable<typeof pos>) => ({ ce: c.kept?.leg === 'PE' ? c.kept.out : c.ceLast, pe: c.kept?.leg === 'CE' ? c.kept.out : c.peLast });
+
+    const close = (exitAt: number, spotOut: number, ceOutNow: number, peOutNow: number, reason: StraddleExit) => {
       const c = pos!;
+      const ceOut = c.kept?.leg === 'PE' ? c.kept.out : ceOutNow;
+      const peOut = c.kept?.leg === 'CE' ? c.kept.out : peOutNow;
       const ceFill = ceOut + slip;
       const peFill = peOut + slip;
       const quantity = c.ce.lotSize * p.lots;
       const points = round2(c.ceIn - ceFill + (c.peIn - peFill));
       const grossRs = round2(points * quantity);
       const chargesRs = round2(roundTripCharges(c.ce, quantity, ceFill, c.ceIn) + roundTripCharges(c.pe, quantity, peFill, c.peIn));
-      cycles.push({ day, entryAt: c.entryAt, exitAt, expiry, strike: c.strike, ceId: c.ce.id, peId: c.pe.id, ceSymbol: c.ce.symbol, peSymbol: c.pe.symbol, spotIn: c.spotIn, spotOut, ceIn: c.ceIn, peIn: c.peIn, ceOut: round2(ceFill), peOut: round2(peFill), reason, points, quantity, grossRs, chargesRs, netRs: round2(grossRs - chargesRs) });
+      cycles.push({ day, entryAt: c.entryAt, exitAt, expiry, strike: c.strike, ceId: c.ce.id, peId: c.pe.id, ceSymbol: c.ce.symbol, peSymbol: c.pe.symbol, spotIn: c.spotIn, spotOut, ceIn: c.ceIn, peIn: c.peIn, ceOut: round2(ceFill), peOut: round2(peFill), reason, trailed: c.kept?.leg ?? null, stopAt: c.kept?.stopAt ?? null, points, quantity, grossRs, chargesRs, netRs: round2(grossRs - chargesRs) });
       pos = null;
     };
 
@@ -165,23 +175,62 @@ export async function runStraddleBacktest(deps: StraddleDeps, p: StraddleParams)
       if (pos) {
         const ce = pos.ceB.byTime.get(s.time);
         const pe = pos.peB.byTime.get(s.time);
-        const slCe = pos.ceIn + stopLoss;
-        const slPe = pos.peIn + stopLoss;
-        const hitCe = !!ce && ce.high >= slCe;
-        const hitPe = !!pe && pe.high >= slPe;
+        const slCe = straddleStopPrice(pos.ceIn, stopLoss, p.stopLossUnit);
+        const slPe = straddleStopPrice(pos.peIn, stopLoss, p.stopLossUnit);
         if (ce) pos.ceLast = ce.close;
         if (pe) pos.peLast = pe.close;
-        if (hitCe || hitPe) {
-          const ceOut = hitCe ? Math.max(slCe, ce!.open) : pos.ceLast;
-          const peOut = hitPe ? Math.max(slPe, pe!.open) : pos.peLast;
-          close(closeMs, s.close, ceOut, peOut, hitCe && hitPe ? 'SL_BOTH' : hitCe ? 'SL_CE' : 'SL_PE');
-          if (p.afterStop === 'STOP') stopped = true;
-        } else if (target !== null && pos.ceIn - (pos.ceLast + slip) + (pos.peIn - (pos.peLast + slip)) >= target) {
-          close(closeMs, s.close, pos.ceLast, pos.peLast, 'TARGET');
-          if (p.afterTarget === 'STOP') stopped = true;
-        } else if (closeMs >= squareMs) {
-          close(closeMs, s.close, pos.ceLast, pos.peLast, 'TIME');
-          break;
+        const targetHit = () => {
+          if (target === null) return false;
+          const o = outsNow(pos!);
+          return pos!.ceIn - (o.ce + slip) + (pos!.peIn - (o.pe + slip)) >= straddleTargetPoints(pos!.ceIn + pos!.peIn, target, p.targetUnit);
+        };
+        const k = pos.kept;
+        if (k) {
+          // One leg already stopped: only the kept leg's trailing stop, the target and the time are left.
+          const b = k.leg === 'CE' ? ce : pe;
+          if (b && b.high >= k.stop) {
+            const out = Math.max(k.stop, b.open);
+            close(closeMs, s.close, out, out, 'TRAIL');
+            if (p.afterStop === 'STOP') stopped = true;
+          } else if (targetHit()) {
+            close(closeMs, s.close, pos.ceLast, pos.peLast, 'TARGET');
+            if (p.afterTarget === 'STOP') stopped = true;
+          } else if (closeMs >= squareMs) {
+            close(closeMs, s.close, pos.ceLast, pos.peLast, 'TIME');
+            break;
+          } else if (b) {
+            // Follow the lowest price; the stop only moves down.
+            k.lowest = Math.min(k.lowest, b.low);
+            k.stop = Math.min(k.stop, straddleTrailStop(k.lowest, k.leg === 'CE' ? slCe : slPe, p.trail, p.trailUnit));
+          }
+        } else {
+          const hitCe = !!ce && ce.high >= slCe;
+          const hitPe = !!pe && pe.high >= slPe;
+          if (hitCe !== hitPe && p.onLegStop === 'TRAIL_OTHER') {
+            // One leg stopped: buy it back, keep the other open with a trailing stop from its price now.
+            const leg = hitCe ? 'PE' : 'CE';
+            const out = hitCe ? Math.max(slCe, ce!.open) : Math.max(slPe, pe!.open);
+            const now = leg === 'CE' ? pos.ceLast : pos.peLast;
+            pos.kept = { leg, out, stopAt: closeMs, lowest: now, stop: straddleTrailStop(now, leg === 'CE' ? slCe : slPe, p.trail, p.trailUnit) };
+            if (targetHit()) {
+              close(closeMs, s.close, pos.ceLast, pos.peLast, 'TARGET');
+              if (p.afterTarget === 'STOP') stopped = true;
+            } else if (closeMs >= squareMs) {
+              close(closeMs, s.close, pos.ceLast, pos.peLast, 'TIME');
+              break;
+            }
+          } else if (hitCe || hitPe) {
+            const ceOut = hitCe ? Math.max(slCe, ce!.open) : pos.ceLast;
+            const peOut = hitPe ? Math.max(slPe, pe!.open) : pos.peLast;
+            close(closeMs, s.close, ceOut, peOut, hitCe && hitPe ? 'SL_BOTH' : hitCe ? 'SL_CE' : 'SL_PE');
+            if (p.afterStop === 'STOP') stopped = true;
+          } else if (targetHit()) {
+            close(closeMs, s.close, pos.ceLast, pos.peLast, 'TARGET');
+            if (p.afterTarget === 'STOP') stopped = true;
+          } else if (closeMs >= squareMs) {
+            close(closeMs, s.close, pos.ceLast, pos.peLast, 'TIME');
+            break;
+          }
         }
       }
       if (!pos && !stopped && closeMs >= entryMs && closeMs <= lastEntryMs && (p.maxEntriesPerDay === 0 || entries < p.maxEntriesPerDay)) {
@@ -192,7 +241,7 @@ export async function runStraddleBacktest(deps: StraddleDeps, p: StraddleParams)
         const peIn = lastClose(peB, s.time);
         if (ceIn !== null && peIn !== null && ceIn > slip && peIn > slip) {
           entries++;
-          pos = { ce: pair.CE!, pe: pair.PE!, ceB, peB, strike, ceIn: round2(ceIn - slip), peIn: round2(peIn - slip), ceLast: ceIn, peLast: peIn, spotIn: s.close, entryAt: closeMs };
+          pos = { ce: pair.CE!, pe: pair.PE!, ceB, peB, strike, ceIn: round2(ceIn - slip), peIn: round2(peIn - slip), ceLast: ceIn, peLast: peIn, spotIn: s.close, entryAt: closeMs, kept: null };
         }
       }
     }
@@ -209,7 +258,7 @@ export async function runStraddleBacktest(deps: StraddleDeps, p: StraddleParams)
     const cycles: StraddleCycle[] = [];
     for (const day of days) {
       check();
-      deps.progress?.(done, total, `SL ${combo.stopLoss} · target ${combo.target ?? 'none'} · ${day}`);
+      deps.progress?.(done, total, `SL ${straddleValueText(combo.stopLoss, p.stopLossUnit)} · target ${straddleValueText(combo.target, p.targetUnit)} · ${day}`);
       cycles.push(...(await simulateDay(day, combo.stopLoss, combo.target)));
       done++;
     }

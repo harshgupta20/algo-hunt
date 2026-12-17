@@ -3,7 +3,7 @@
 /**
  * One straddle pair on a chart, minute by minute (15 minutes either side of the trade):
  *   index        its close, the strike sold (dashed)
- *   CE / PE      each leg's premium, where it was sold and its stop loss (sold + stop), the buy-back marked
+ *   CE / PE      each leg's premium, where it was sold and its stop loss (sold + stop, in points or %), the buy-back marked
  *   both legs    CE + PE together, the premium collected and the target level (collected − target)
  * The trade's span is shaded; hovering shows every value at that minute.
  */
@@ -11,7 +11,7 @@ import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { StraddleChart, StraddlePoint } from '@/shared/v2/straddle';
-import { STRADDLE_EXIT_TEXT } from '@/shared/v2/straddle';
+import { STRADDLE_EXIT_TEXT, straddleStopPrice, straddleTargetPoints, straddleTrailStop, straddleValueText } from '@/shared/v2/straddle';
 import { Badge, Card } from '../../components/ui';
 import { istClock } from '../format';
 import { niceTicks } from '../paper/EquityChart';
@@ -73,7 +73,9 @@ function Header({ d }: { d: StraddleChart }) {
       <span className="text-slate-500">
         strike {c.strike} · expiry {c.expiry}
       </span>
-      <Badge tone={c.reason === 'TARGET' ? 'bull' : c.reason === 'TIME' ? 'default' : 'bear'}>{STRADDLE_EXIT_TEXT[c.reason]}</Badge>
+      <Badge tone={c.reason === 'TARGET' ? 'bull' : c.reason === 'TIME' ? 'default' : c.reason === 'TRAIL' ? 'warn' : 'bear'}>
+        {c.trailed ? `${c.trailed === 'CE' ? 'PE' : 'CE'} SL → ${c.trailed} ${STRADDLE_EXIT_TEXT[c.reason].toLowerCase()}` : STRADDLE_EXIT_TEXT[c.reason]}
+      </Badge>
       <span className={`font-medium tabular-nums ${pnlClass(c.points)}`}>
         {c.points > 0 ? '+' : ''}
         {c.points.toFixed(1)} pts
@@ -106,6 +108,29 @@ function Charts({ d, width, hover, setHover, hidden }: { d: StraddleChart; width
     if (ceLast !== null && peLast !== null) sum.push({ t: t + 60, v: ceLast + peLast });
   }
   const sold = c.ceIn + c.peIn;
+  const ceStop = straddleStopPrice(c.ceIn, d.stopLoss, d.stopLossUnit);
+  const peStop = straddleStopPrice(c.peIn, d.stopLoss, d.stopLossUnit);
+  const targetPts = d.target === null ? null : straddleTargetPoints(sold, d.target, d.targetUnit);
+  // The kept leg's trailing stop, minute by minute, as the backtest moved it (from its close when the other was stopped).
+  const trailLine: Array<{ t: number; v: number }> = [];
+  const stopSec = c.stopAt ? c.stopAt / 1000 : null;
+  if (c.trailed && d.trail && stopSec !== null) {
+    const bars = c.trailed === 'CE' ? d.ce : d.pe;
+    const cap = c.trailed === 'CE' ? ceStop : peStop;
+    const first = bars.find((b) => b.t + 60 === stopSec);
+    if (first) {
+      let lowest = first.c;
+      let stop = straddleTrailStop(lowest, cap, d.trail.amount, d.trail.unit);
+      for (const b of bars) {
+        if (b.t < stopSec || b.t >= outSec) continue;
+        trailLine.push({ t: b.t, v: stop }, { t: b.t + 60, v: stop });
+        lowest = Math.min(lowest, b.l);
+        stop = Math.min(stop, straddleTrailStop(lowest, cap, d.trail.amount, d.trail.unit));
+      }
+    }
+  }
+  const ceOutSec = c.trailed === 'PE' && stopSec !== null ? stopSec : outSec;
+  const peOutSec = c.trailed === 'CE' && stopSec !== null ? stopSec : outSec;
 
   const at = (pts: StraddlePoint[], t: number) => {
     let v: number | null = null;
@@ -148,18 +173,19 @@ function Charts({ d, width, hover, setHover, hidden }: { d: StraddleChart; width
         lines={[
           { points: line(d.ce), color: CE },
           { points: line(d.pe), color: PE },
+          ...(trailLine.length ? [{ points: trailLine, color: 'rgb(var(--warn))', width: 1.25 }] : []),
         ]}
         levels={[
           { v: c.ceIn, color: CE, label: 'CE sold', dash: '2 3' },
-          { v: c.ceIn + d.stopLoss, color: CE, label: 'CE stop', dash: '6 3' },
+          { v: ceStop, color: CE, label: 'CE stop', dash: '6 3' },
           { v: c.peIn, color: PE, label: 'PE sold', dash: '2 3' },
-          { v: c.peIn + d.stopLoss, color: PE, label: 'PE stop', dash: '6 3' },
+          { v: peStop, color: PE, label: 'PE stop', dash: '6 3' },
         ]}
         marks={[
           { t: inSec, v: c.ceIn, color: CE },
           { t: inSec, v: c.peIn, color: PE },
-          { t: outSec, v: c.ceOut, color: CE, out: true },
-          { t: outSec, v: c.peOut, color: PE, out: true },
+          { t: ceOutSec, v: c.ceOut, color: CE, out: true },
+          { t: peOutSec, v: c.peOut, color: PE, out: true },
         ]}
       />
       <Panel
@@ -167,11 +193,11 @@ function Charts({ d, width, hover, setHover, hidden }: { d: StraddleChart; width
         height={120}
         {...common}
         lines={[{ points: sum, color: SUM }]}
-        levels={[{ v: sold, color: SUM, label: 'collected', dash: '2 3' }, ...(d.target !== null ? [{ v: sold - d.target, color: 'rgb(var(--bull))', label: 'target', dash: '6 3' }] : [])]}
+        levels={[{ v: sold, color: SUM, label: 'collected', dash: '2 3' }, ...(targetPts !== null ? [{ v: sold - targetPts, color: 'rgb(var(--bull))', label: 'target', dash: '6 3' }] : [])]}
       />
       <div className="flex flex-wrap gap-4 pt-1 text-[11px] text-slate-500">
         <span>Shaded: the trade. ● sold · ◆ bought back.</span>
-        <span>Dotted: where each leg was sold · dashed: its stop loss (sold + {d.stopLoss}){d.target !== null ? ` · green: target (${d.target} points)` : ''}.</span>
+        <span>Dotted: where each leg was sold · dashed: its stop loss (sold + {straddleValueText(d.stopLoss, d.stopLossUnit)}){targetPts !== null ? ` · green: target (${straddleValueText(d.target, d.targetUnit)}${d.targetUnit === 'PCT' ? ` = ${targetPts} pts` : ''})` : ''}{trailLine.length && d.trail ? ` · amber: ${c.trailed}’s trailing stop (${straddleValueText(d.trail.amount, d.trail.unit)} above its low)` : ''}.</span>
       </div>
     </div>
   );
