@@ -120,9 +120,10 @@ th.fon{color:var(--up);box-shadow:inset 0 -2px 0 var(--up)}
 .xm input[type=text]{font:inherit;padding:5px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--ink);width:100%;min-width:0}
 .xm .xc{display:flex;gap:6px;margin:5px 0}.xm .xc select{flex:1.4;min-width:0}.xm .xc input{flex:1}.xm .xj{display:flex;gap:14px;padding:0 8px;font-size:12.5px}.xm .xj label{display:flex;gap:4px;align-items:center}
 .xm .xok{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}.xm .xerr{color:var(--down);font-size:12px;padding:0 8px}.xm .xfld{display:flex;gap:6px;align-items:center;padding:2px 8px 6px}
+.live{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ink2);margin-left:6px}.live select{font:inherit;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:6px;padding:1px 4px}
 </style></head><body>
 <header><h1>Nifty 50 Universe</h1><div><span class="px" id="hClose"></span> <span id="hChg"></span><div class="sub" id="hDate"></div></div>
-<nav id="nav"></nav><button class="btn" id="refresh" title="Download the latest data and rebuild">⟳ Refresh</button><span class="sub" id="rstat"></span><button class="btn" id="fitBtn" title="Fit tables to the screen: hides the events panel and makes tables compact">⤢ Fit to screen</button><button class="btn" id="evBtn" title="Show / hide upcoming events">📅 Events</button><button class="btn" id="theme" title="Toggle theme">◐</button></header>
+<nav id="nav"></nav><button class="btn" id="refresh" title="Download the latest data and rebuild">⟳ Refresh</button><span class="sub" id="rstat"></span><span id="live"></span><button class="btn" id="fitBtn" title="Fit tables to the screen: hides the events panel and makes tables compact">⤢ Fit to screen</button><button class="btn" id="evBtn" title="Show / hide upcoming events">📅 Events</button><button class="btn" id="theme" title="Toggle theme">◐</button></header>
 <div class="layout"><main>
 <section id="today"></section><section id="td"></section><section id="pf"></section><section id="heat"></section><section id="scan"></section><section id="dates"></section><section id="years"></section><section id="rsi"></section><section id="season"></section><section id="tests"></section><section id="cal"></section>
 </main><aside id="side" aria-label="Upcoming events"></aside></div>
@@ -385,6 +386,7 @@ ${fs.readFileSync(path.join(__dirname, 'td_ui.js'), 'utf8')}
 ${fs.readFileSync(path.join(__dirname, 'pf_ui.js'), 'utf8')}
 ${fs.readFileSync(path.join(__dirname, 'ev_ui.js'), 'utf8')}
 ${fs.readFileSync(path.join(__dirname, 'fit_ui.js'), 'utf8')}
+${fs.readFileSync(path.join(__dirname, 'live_ui.js'), 'utf8')}
 // ---------- init ----------
 history.scrollRestoration='manual';addEventListener('load',()=>setTimeout(()=>scrollTo(0,0),0));const start=(location.hash||'#today').slice(1);show(TABS.some(t=>t[0]===start)?start:'today');
 let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{const cur=document.querySelector('section.on');draw[cur.id]&&draw[cur.id]();},150);});

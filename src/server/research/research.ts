@@ -39,6 +39,16 @@ export function startRefresh(only?: 'activity'): void {
   if (state.running) return;
   const steps = only === 'activity' ? ACTIVITY_STEPS : STEPS;
   state = { running: true, step: '', error: null, started: Date.now(), log: '' };
+  // A live scanner update writes the same files: let it finish first.
+  if (live.child) {
+    state.step = 'Waiting for the live scanner update to finish';
+    live.child.once('close', () => runSteps(steps));
+    return;
+  }
+  runSteps(steps);
+}
+
+function runSteps(steps: typeof STEPS): void {
   let i = 0;
   const next = () => {
     const step = steps[i++];
@@ -56,6 +66,88 @@ export function startRefresh(only?: 'activity'): void {
     });
   };
   next();
+}
+
+/*
+ * Live scanner: while a dashboard is open (it asks every 30 s) and NSE is open, only the scanner step (topdown.js)
+ * runs again every few minutes; the page then swaps in the new topdown.json without reloading. Nothing runs when
+ * nobody is looking, and never at the same time as a full refresh.
+ */
+const LIVE_MIN_EVERY_MIN = 2;
+const IST = 330 * 60_000;
+const live: { child: ReturnType<typeof spawn> | null; lastStart: number; lastEnd: number; error: string | null; seconds: number | null } = {
+  child: null,
+  lastStart: 0,
+  lastEnd: 0,
+  error: null,
+  seconds: null,
+};
+
+function nseHolidays(): Set<string> {
+  try {
+    const e = JSON.parse(fs.readFileSync(path.join(RESEARCH_DIR, 'events.json'), 'utf8')) as { nseHolidays?: unknown };
+    return new Set(Array.isArray(e.nseHolidays) ? e.nseHolidays.filter((d): d is string => typeof d === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** NSE's session (09:15–15:30 IST, Mon–Fri, not a listed holiday), plus 15 minutes after for the closing prices. */
+export function marketLive(now: number, holidays: Set<string> = nseHolidays()): { open: boolean; afterClose: boolean } {
+  const t = new Date(now + IST);
+  const day = t.toISOString().slice(0, 10);
+  const wd = t.getUTCDay();
+  const mins = t.getUTCHours() * 60 + t.getUTCMinutes();
+  const trading = wd >= 1 && wd <= 5 && !holidays.has(day);
+  return { open: trading && mins >= 9 * 60 + 15 && mins < 15 * 60 + 30, afterClose: trading && mins >= 15 * 60 + 30 && mins < 15 * 60 + 45 };
+}
+
+/** When topdown.json was last written (ms), or null. */
+function scannerWritten(): number | null {
+  try {
+    return fs.statSync(path.join(RESEARCH_DIR, 'topdown.json')).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Called by an open dashboard: starts a scanner update when one is due. `everyMin` is the page's chosen interval
+ * (at least 2 minutes: one run takes about a minute and Yahoo shouldn't be asked faster).
+ */
+export function liveTick(everyMin: number, now = Date.now()) {
+  const every = Math.max(LIVE_MIN_EVERY_MIN, Math.min(60, Number.isFinite(everyMin) ? everyMin : 5)) * 60_000;
+  const m = marketLive(now);
+  const written = scannerWritten();
+  const last = Math.max(live.lastStart, written ?? 0);
+  // After 15:30 one more run catches the closing prices, if none ran since the close.
+  const closeMs = Date.parse(new Date(now + IST).toISOString().slice(0, 10) + 'T15:30:00Z') - IST;
+  const due = (m.open && now - last >= every) || (m.afterClose && last < closeMs);
+  if (due && !live.child && !state.running && fs.existsSync(path.join(RESEARCH_DIR, 'topdown.js'))) {
+    live.lastStart = now;
+    live.error = null;
+    const child = spawn(process.execPath, ['topdown.js'], { cwd: RESEARCH_DIR });
+    live.child = child;
+    child.stdout.resume();
+    child.stderr.resume();
+    child.on('error', (e) => { live.error = e.message; });
+    child.on('close', (code) => {
+      live.child = null;
+      live.lastEnd = Date.now();
+      live.seconds = Math.round((live.lastEnd - live.lastStart) / 1000);
+      if (code !== 0) live.error = 'scanner update failed (check internet)';
+    });
+  }
+  const next = m.open ? Math.max(now, last + every) : null;
+  return {
+    market: m.open ? 'open' : m.afterClose ? 'closing' : 'closed',
+    running: !!live.child,
+    written,
+    nextAt: live.child ? null : next,
+    seconds: live.seconds,
+    error: live.error,
+    everyMin: every / 60_000,
+  };
 }
 
 /** A JSON file read again only when it changes on disk. */

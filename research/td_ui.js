@@ -18,8 +18,8 @@ function mlChart(el,o){ // o:{x,series:[{y,color,name,w,dash}],area:[lo,hi],yr,b
     tip.style.display='block';const px=X(i)*b.width/W;tip.style.left=(px+12+tip.offsetWidth>b.width?px-tip.offsetWidth-12:px+12)+'px';tip.style.top='8px';};
   svg.querySelector('.hit').onmouseleave=()=>{tip.style.display='none';xh.style.display='none';};
 }
-(()=>{const T=D.T,el=$('#td');if(!T){el.innerHTML='<p>No top-down data – run Refresh_Dashboard.bat.</p>';return;}
- const I=T.items,STK=I.filter(x=>x.grp==='stocks');
+(()=>{let T=D.T;const el=$('#td');if(!T){el.innerHTML='<p>No top-down data – run Refresh_Dashboard.bat.</p>';return;}
+ let I=T.items,STK=I.filter(x=>x.grp==='stocks');
  const GR=[['world','1 · World markets','US first, then China, UK, Germany, Japan, Korea, commodities, currency and crypto · USD/INR rising = rupee weakening (risk-off for India)'],['india','2 · Indian indices','Broad market and size segments'],['sectors','3 · Sectors','NSE sector indices · click a sector to see its large, mid and small cap stocks'],['themes','3c · Themes','Equal-weight index of each theme’s stocks (edit themes.json to add themes or stocks) · click a theme to see its stocks by cap'],['stocks','4 · Stocks','All liquid NSE stocks (avg traded value ≥ ₹'+T.liquidity.minTurnoverCr+' Cr/day and market cap ≥ ₹'+T.liquidity.minMcapCr+' Cr, out of '+T.liquidity.nseEq+' NSE EQ stocks) · cap = AMFI method: rank by market cap 1–100 Large, 101–250 Mid, rest Small']];
  const HS=window.HIST||{};
  const POS=['#dbe9fb','#9dc8f7','#519ced','#2370cd','#0f4a96'],NEG=['#fde0e0','#f7a8a8','#ef6b6b','#d63a3b','#9e2223'];
@@ -173,7 +173,7 @@ function mlChart(el,o){ // o:{x,series:[{y,color,name,w,dash}],area:[lo,hi],yr,b
    return '<div class="fbar" style="margin:0 0 8px"><span class="note">Cap:</span>'+['all','Large','Mid','Small'].map(c=>'<button class="btn cbtn'+(cap===c?' on':'')+'" data-c="'+c+'">'+(c==='all'?'All caps':c+' cap')+' <span class="hk">'+(c==='all'?STK.length:cnt(STK,x=>x.cap===c))+'</span></button>').join('')+
      '<select id="indSel"><option value="all">All industries</option>'+inds.map(i=>'<option'+(indF===i?' selected':'')+'>'+i+'</option>').join('')+'</select><input id="stkQ" class="btn" placeholder="Search stock…" value="'+q.replace(/"/g,'')+'" style="width:160px"></div>'+
      chips('stocks',n,tot)+'<div class="card hscroll">'+(n?table(l.slice(0,lim),false,'stocks')+(n>lim?'<p style="text-align:center"><button class="btn" id="showAll">Show all '+n+' stocks</button></p>':''):(Object.keys(ST.stocks.f).length?'<p class="note">No stocks pass the column filters – see the filter bar above.</p>':'<p class="note">None match.</p>'))+'</div>';};
- const BT=T.backtest,bts=k=>BT.stats[k];
+ let BT=T.backtest;const bts=k=>BT.stats[k];
  const btRow=(key,label)=>['gfs','adv','base'].map(k=>{const s=bts(key+'|'+k);if(!s)return '';return '<tr'+(k==='base'?' style="color:var(--ink2)"':'')+'><td>'+(k==='gfs'?'<b>'+label+'</b>':'')+'</td><td>'+(k==='adv'?'Advanced GFS':k==='gfs'?'GFS':'Any day (baseline)')+'</td><td class="n">'+s.n.toLocaleString()+'</td>'+s.avg.map(v=>'<td class="n '+cls(v)+'">'+pct(v,2)+'</td>').join('')+'<td class="n">'+pu(s.win[1])+'</td><td class="n">'+pu(s.win[2])+'</td><td class="n neg">'+pct(s.mae)+'</td></tr>';}).join('');
  const btTable=()=>'<div class="card hscroll"><table><tr><th>Level</th><th>Signal</th><th class="n">Signals</th><th class="n">Avg 10d</th><th class="n">Avg 20d</th><th class="n">Avg 60d</th><th class="n">Win 20d</th><th class="n">Win 60d</th><th class="n">Worst dip in 20d (avg)</th></tr>'+
    btRow('world','World markets')+btRow('india','Indian indices')+btRow('sectors','Sectors')+btRow('themes','Themes')+btRow('cap:Large','Large caps')+btRow('cap:Mid','Mid caps')+btRow('cap:Small','Small caps')+'</table></div>';
@@ -220,7 +220,7 @@ function mlChart(el,o){ // o:{x,series:[{y,color,name,w,dash}],area:[lo,hi],yr,b
    mlChart($('#tdR'+p),{x:xs,series:rs,yr:[10,95],ticks:[20,40,60,80],band:[40,60],refs:[{y:60,label:'60'},{y:40,label:'40'}],fmt:v=>v.toFixed(0),tfmt:v=>v.toFixed(0),label:'RSI daily weekly monthly'});};
  // ---------- STOCK LOOKUP: search any stock → market data, GFS status, sector / peer comparison ----------
  let look=null,lkM='signal',lkCap='all';
- const N50=I.find(i=>i.sym==='^NSEI');
+ let N50=I.find(i=>i.sym==='^NSEI');
  const secOf=x=>I.filter(s=>s.grp==='sectors'&&SECMAP[s.name]&&SECMAP[s.name](x));
  const themesOf=x=>I.filter(t=>t.grp==='themes'&&t.members.includes(x.sym));
  const peersOf=x=>x.grp!=='stocks'?[]:x.industry&&x.industry!=='Other'?STK.filter(s=>s.industry===x.industry):(()=>{const t=themesOf(x);return t.length?STK.filter(s=>t.some(th=>th.members.includes(s.sym))):[];})();
@@ -285,5 +285,10 @@ function mlChart(el,o){ // o:{x,series:[{y,color,name,w,dash}],area:[lo,hi],yr,b
    if($('#lkX'))$('#lkX').onclick=()=>{look=null;render();};
    lookupPanel();};
  window.TDX={rc,SIG,capB,mc,dot};window.lookupStock=s=>{look=s;lkCap='all';show('td');setTimeout(()=>{const q=$('#lkQ');if(q){q.scrollIntoView({block:'start'});scrollBy(0,-70);}},0);};
+ // Live updates (live_ui.js): swap in new scanner data and redraw in place, keeping filters, sort, scroll and the open row.
+ // Returns false while a filter menu is open or the search box is in use, so the caller tries again shortly.
+ window.tdLive=nt=>{if($('#xm')||(document.activeElement&&document.activeElement.id==='lkQ'))return false;
+   T=D.T=nt;I=T.items;STK=I.filter(x=>x.grp==='stocks');BT=T.backtest;N50=I.find(i=>i.sym==='^NSEI');
+   if(el.classList.contains('on'))render();return true;};
  render();draw.td=()=>render();
 })();

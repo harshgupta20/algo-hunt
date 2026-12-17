@@ -5,13 +5,15 @@
  *   GET  /api/research/portfolios       your portfolios   · POST saves them
  *   POST /api/research/refresh          re-runs the research pipeline · GET /api/research/status follows it
  *   POST /api/research/activity         collects filings & news only (the Journal's Activity)
+ *   POST /api/research/live?every=5     an open dashboard's check: runs the scanner again when due in market hours
+ *   GET  /api/research/topdown          the scanner's data (topdown.json), swapped into the open page after an update
  *   GET  /api/research/stocks           the scanner's cap / S F G RSI / GFS signal per stock (Journal → Holdings)
  *   GET  /api/research/feed             filings & news per stock
  *   POST /api/research/journal-symbols  the Journal's held stocks, so filings & news are collected for them
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { RESEARCH_DIR, readFeed, readPortfolios, readScannerStocks, refreshStatus, startRefresh, validPortfolios, writeJournalSymbols, writePortfolios } from '@/server/research/research';
+import { liveTick, RESEARCH_DIR, readFeed, readPortfolios, readScannerStocks, refreshStatus, startRefresh, validPortfolios, writeJournalSymbols, writePortfolios } from '@/server/research/research';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +54,11 @@ export async function GET(_request: Request, ctx: { params: Promise<{ path: stri
   }
   if (p === 'portfolios') return new Response(readPortfolios(), { headers: { 'content-type': 'application/json', ...noStore } });
   if (p === 'status') return Response.json(refreshStatus(), { headers: noStore });
+  if (p === 'topdown') {
+    const f = path.join(RESEARCH_DIR, 'topdown.json');
+    if (!fs.existsSync(f)) return new Response('not found', { status: 404 });
+    return new Response(fs.readFileSync(f), { headers: { 'content-type': 'application/json', ...noStore } });
+  }
   if (p === 'stocks') return Response.json(readScannerStocks(), { headers: noStore });
   if (p === 'feed') return Response.json(readFeed(), { headers: noStore });
   return new Response('not found', { status: 404 });
@@ -59,8 +66,12 @@ export async function GET(_request: Request, ctx: { params: Promise<{ path: stri
 
 export async function POST(request: Request, ctx: { params: Promise<{ path: string[] }> }): Promise<Response> {
   const p = await sub(ctx);
-  if (!['portfolios', 'refresh', 'activity', 'journal-symbols'].includes(p)) return new Response('not found', { status: 404 });
+  if (!['portfolios', 'refresh', 'activity', 'journal-symbols', 'live'].includes(p)) return new Response('not found', { status: 404 });
   if (!fromPage(request)) return new Response('forbidden', { status: 403 });
+  if (p === 'live') {
+    if (!fs.existsSync(RESEARCH_DIR)) return Response.json({ error: 'research folder missing' }, { status: 503 });
+    return Response.json(liveTick(Number(new URL(request.url).searchParams.get('every') ?? 5)), { headers: noStore });
+  }
   if (p === 'refresh' || p === 'activity') {
     if (!fs.existsSync(path.join(RESEARCH_DIR, 'build.js'))) return Response.json({ error: 'research folder missing' }, { status: 503 });
     startRefresh(p === 'activity' ? 'activity' : undefined);
