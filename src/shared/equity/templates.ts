@@ -136,3 +136,51 @@ export const EQ_TEMPLATES: EqTemplate[] = [
     }),
   },
 ];
+
+const rsi14 = () => ind('RSI', { period: 14 });
+const rsi60Dwm = (op: EqOperator): EqGroup =>
+  all('entry', { ...cond('e1', rsi14(), op, num(60)), tf: '1d' }, { ...cond('e2', rsi14(), op, num(60)), tf: '1w' }, { ...cond('e3', rsi14(), op, num(60)), tf: '1M' });
+
+/** Ready-made scans (the screener's "Ready-made scan"): each loads into the rules, where every number, line and timeframe can be changed. */
+export const EQ_READY_SCANS: Array<{ id: string; name: string; note: string; rules: () => EqGroup }> = [
+  {
+    id: 'rsi60-bb',
+    name: 'Daily RSI crosses 60 + Bollinger breakout',
+    note: 'Daily RSI (14) crosses above 60, and the daily close is above the upper Bollinger band (20, 2 SD).',
+    rules: () =>
+      all(
+        'entry',
+        { ...cond('e1', rsi14(), 'CROSSES_ABOVE', num(60)), tf: '1d' },
+        { ...cond('e2', price('close'), 'GT', ind('BB', { period: 20, stdDev: 2 }, { output: 'upper' })), tf: '1d' },
+      ),
+  },
+  { id: 'rsi60-dwm', name: 'RSI crosses 60 on daily, weekly and monthly', note: 'RSI (14) crosses above 60 on all three timeframes at once.', rules: () => rsi60Dwm('CROSSES_ABOVE') },
+  {
+    id: 'gfs-adv',
+    name: 'RSI at or above 60 on daily, weekly and monthly',
+    note: 'RSI (14) ≥ 60 on daily, weekly and monthly candles: the Research scanner’s “Advanced GFS”.',
+    rules: () => rsi60Dwm('GTE'),
+  },
+  {
+    id: 'rsi-ma',
+    name: 'Daily RSI crosses above its MA, RSI above 60',
+    note: 'Daily RSI (14) crosses above its own 9-period SMA (the RSI-based MA), with RSI above 60.',
+    rules: () =>
+      all(
+        'entry',
+        { ...cond('e1', rsi14(), 'CROSSES_ABOVE', ind('RSI', { period: 14 }, { ma: { type: 'SMA', period: 9 } })), tf: '1d' },
+        { ...cond('e2', rsi14(), 'GT', num(60)), tf: '1d' },
+      ),
+  },
+  {
+    id: 'dmi-adx',
+    name: 'DMI: +DI crosses above −DI, ADX above 25',
+    note: 'Daily +DI (14) crosses above −DI (14) while ADX (14) is above 25: buyers taking control in a strong trend.',
+    rules: () =>
+      all(
+        'entry',
+        { ...cond('e1', ind('DMI', { period: 14 }, { output: 'plus' }), 'CROSSES_ABOVE', ind('DMI', { period: 14 }, { output: 'minus' })), tf: '1d' },
+        { ...cond('e2', ind('ADX', { period: 14, smoothing: 14 }), 'GT', num(25)), tf: '1d' },
+      ),
+  },
+];

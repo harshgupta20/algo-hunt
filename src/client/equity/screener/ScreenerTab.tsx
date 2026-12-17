@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { BellPlus, Database, RotateCcw, Save, ScanSearch } from 'lucide-react';
 import type { EqGroup, EqScreenJob, EqScreenRow, EqStrategyDefinition } from '@/shared/equity';
-import { EQ_TIMEFRAME, all, cond, defaultDefinition, hasErrors, ind, mcapText, num, plainSymbol, validateDefinition } from '@/shared/equity';
+import { EQ_READY_SCANS, EQ_TIMEFRAME, all, cond, defaultDefinition, hasErrors, ind, mcapText, num, plainSymbol, validateDefinition } from '@/shared/equity';
 import { Tooltip } from '../../components/Tooltip';
 import { ColumnHead, FilterSummary, NoMatchRow, useTable, type Column } from '../../components/table/ColumnFilters';
 import { Badge, EmptyState, Section, Segmented } from '../../components/ui';
@@ -236,6 +236,24 @@ export function ScreenerTab({ initialStrategyId, draft, onAlert }: { initialStra
                 <Tooltip content={E.screener.rulesTf}>
                   <span className="mb-1 cursor-help text-[11px] text-slate-500">Checked at every daily close · each leg on its own candles</span>
                 </Tooltip>
+                <Cell label="Ready-made scan" help={{ title: 'Ready-made scans', body: 'Load a ready-made scan into the rules below, then change any number, line or timeframe. Loading one replaces the rules you have now.' }}>
+                  <select
+                    aria-label="Ready-made scan"
+                    className="input w-64 py-1 text-xs"
+                    value=""
+                    onChange={(e) => {
+                      const s = EQ_READY_SCANS.find((x) => x.id === e.target.value);
+                      if (s) (setRules(s.rules()), setName(s.name));
+                    }}
+                  >
+                    <option value="">Load a ready-made scan…</option>
+                    {EQ_READY_SCANS.map((s) => (
+                      <option key={s.id} value={s.id} title={s.note}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </Cell>
                 <div className="ml-auto flex items-center gap-2">
                   <Tooltip content={E.screener.reset}>
                     <button type="button" className="btn-ghost py-1 text-xs" onClick={() => (setRules(exampleRules()), setName('My scan'))}>
